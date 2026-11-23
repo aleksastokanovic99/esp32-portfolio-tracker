@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- Makes the page scale properly on phones -->
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Portfolio Tracker</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <h1>Portfolio Tracker</h1>
+        <span id="mode-badge" class="badge"></span>
+    </header>
+
+    <main>
+        <section class="card">
+            <h2>Add trade</h2>
+            <form id="trade-form" novalidate>
+                <!-- BUY / SELL as a two-button toggle -->
+                <div class="toggle">
+                    <input type="radio" name="side" id="side-buy" value="BUY" checked>
+                    <label for="side-buy">Buy</label>
+                    <input type="radio" name="side" id="side-sell" value="SELL">
+                    <label for="side-sell">Sell</label>
+                </div>
+
+                <label>Asset type
+                    <select name="assetType" id="asset-type">
+                        <option value="STOCK">Stock / ETF</option>
+                        <option value="CRYPTO">Crypto</option>
+                        <option value="GOLD">Gold</option>
+                    </select>
+                </label>
+
+                <!-- Symbol search: typing shows matches from the price APIs.
+                     A trade can only be saved after picking one of them. -->
+                <label>Symbol
+                    <div class="search">
+                        <input type="text" id="symbol" autocomplete="off" required>
+                        <ul id="suggestions" class="suggestions" hidden></ul>
+                    </div>
+                    <small id="symbol-hint" class="hint"></small>
+                </label>
+
+                <div class="row">
+                    <label>Quantity <span id="qty-unit" class="unit"></span>
+                        <input type="number" name="qty" step="any" min="0" inputmode="decimal" required>
+                    </label>
+                    <label>Price <span id="price-unit" class="unit"></span>
+                        <input type="number" name="price" step="any" min="0" inputmode="decimal" required>
+                    </label>
+                </div>
+
+                <div class="row">
+                    <label>Currency
+                        <select name="currency" id="currency">
+                            <option value="USD">USD</option>
+                            <option value="EUR">EUR</option>
+                        </select>
+                    </label>
+                    <label>Date
+                        <input type="date" name="date" id="date" required>
+                    </label>
+                </div>
+
+                <p id="form-error" class="error" hidden></p>
+                <button type="submit">Save trade</button>
+            </form>
+        </section>
+
+        <section class="card">
+            <h2>Trades</h2>
+            <p id="empty-trades" class="muted">No trades yet.</p>
+            <ul id="trade-list" class="trade-list"></ul>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
