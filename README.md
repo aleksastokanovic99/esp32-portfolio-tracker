@@ -17,6 +17,7 @@ pio device monitor     # serial monitor (115200)
 ## Development without the board
 ```bash
 ./scripts/run_tests.sh     # C++ unit tests on the PC (needs g++), run in Git Bash
+./scripts/build_cli.sh     # builds build/portfolio_cli.exe, used by the dev server
 ```
 ```powershell
 # Local stand-in for the ESP32 web server: serves web/ and the same REST API
@@ -31,7 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 - [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
   - [x] trade ledger: portfolio is rebuilt by replaying trades in date order
   - [x] EUR cost basis using the historical EUR/USD rate on each trade date
-  - [ ] fetch the historical rate from Frankfurter when a trade is added
+  - [x] fetch the historical rate from Frankfurter when a trade is added
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone
 - [ ] **v5** – multi-screen UI with touch navigation
 - [ ] **v6** – polish: WiFi setup portal, error handling, screenshots

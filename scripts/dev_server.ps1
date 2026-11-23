@@ -9,12 +9,19 @@
 #   GET    /api/search?type=STOCK&q=... -> symbol search (Yahoo / CoinGecko)
 #
 # Trades are stored in dev-data/trades.json (ignored by git).
+# USD trades get the EUR/USD rate of their date from Frankfurter (usdPerEur).
+# Adds and deletes are validated by the C++ portfolio logic (portfolio_cli),
+# e.g. you can't sell more than you held on that date.
 #
 # Usage (from the project root):
+#   ./scripts/build_cli.sh            (Git Bash, once / after C++ changes)
 #   powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 # Then open http://localhost:8080/ in a browser. Stop with Ctrl+C.
 
-param([int]$Port = 8080)
+param(
+    [int]$Port = 8080,
+    [string]$DataDir = ""   # default: dev-data/ in the project root
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -24,8 +31,15 @@ Remove-TypeData System.Array -ErrorAction SilentlyContinue
 
 $root      = Split-Path -Parent $PSScriptRoot
 $webRoot   = [IO.Path]::GetFullPath((Join-Path $root "web"))
-$dataDir   = Join-Path $root "dev-data"
+$dataDir   = if ($DataDir) { $DataDir } else { Join-Path $root "dev-data" }
 $tradesFile = Join-Path $dataDir "trades.json"
+
+# The C++ portfolio logic, compiled for the PC (see tools/portfolio_cli).
+$cliPath = Join-Path $root "build\portfolio_cli.exe"
+if (-not (Test-Path $cliPath)) {
+    Write-Host "build\portfolio_cli.exe not found. Build it first (in Git Bash): ./scripts/build_cli.sh" -ForegroundColor Red
+    exit 1
+}
 
 # Windows PowerShell 5.1 does not enable TLS 1.2 by default; HTTPS APIs need it.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -102,6 +116,47 @@ function Test-Trade($t) {
     return $null
 }
 
+# --- EUR/USD rate on a trade date (Frankfurter) ---
+
+# Rates of past dates never change, so each date is fetched only once.
+$fxCache = @{}
+
+function Get-UsdPerEur([string]$date) {
+    if (-not $fxCache.ContainsKey($date)) {
+        # For weekends/holidays Frankfurter returns the last working day's rate.
+        $r = Invoke-RestMethod -UseBasicParsing "https://api.frankfurter.dev/v1/$($date)?base=EUR&symbols=USD"
+        $fxCache[$date] = [double]$r.rates.USD
+        Write-Host "  EUR/USD on $date = $($fxCache[$date]) (Frankfurter, rate date $($r.date))"
+    }
+    return $fxCache[$date]
+}
+
+# USD trades need the rate of their date. Fills it in where missing
+# (e.g. trades saved before this feature existed).
+function Add-MissingRates($trades) {
+    foreach ($t in $trades) {
+        if ($t.currency -eq "USD" -and -not ($t.usdPerEur -gt 0)) {
+            $t | Add-Member -NotePropertyName usdPerEur -NotePropertyValue (Get-UsdPerEur $t.date) -Force
+        }
+    }
+}
+
+# --- Ledger validation, done by the C++ code (build/portfolio_cli.exe) ---
+
+# Returns $null if the trade list is valid, otherwise the error message.
+function Test-Ledger($trades) {
+    $tmp = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject @($trades) -Depth 5))
+        $output = & $cliPath validate $tmp
+        $result = ConvertFrom-Json ($output -join "")
+        if ($result.ok) { return $null }
+        return $result.error
+    } finally {
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-AddTrade($ctx) {
     $trade = ConvertFrom-Json (Read-Body $ctx)
     $err = Test-Trade $trade
@@ -112,13 +167,26 @@ function Invoke-AddTrade($ctx) {
     if ($trades.Count -gt 0) { $nextId = ($trades | Measure-Object -Property id -Maximum).Maximum + 1 }
 
     # Build the stored object explicitly, so unknown fields from the client are dropped.
-    $saved = [ordered]@{
+    $saved = [pscustomobject][ordered]@{
         id = [int]$nextId; side = $trade.side; assetType = $trade.assetType
         symbol = $trade.symbol; name = $trade.name; priceId = $trade.priceId
         qty = [double]$trade.qty; price = [double]$trade.price
         currency = $trade.currency; date = $trade.date
     }
-    Save-Trades (@($trades) + [pscustomobject]$saved)
+
+    $candidate = @($trades) + $saved
+    try {
+        Add-MissingRates $candidate
+    } catch {
+        Send-Text $ctx 502 "Could not get the EUR/USD rate for $($trade.date): $($_.Exception.Message)"
+        return
+    }
+
+    # Would the portfolio still be valid with this trade? (e.g. no overselling)
+    $err = Test-Ledger $candidate
+    if ($err) { Send-Text $ctx 400 $err; return }
+
+    Save-Trades $candidate
     Send-Json $ctx 201 $saved
 }
 
@@ -126,6 +194,12 @@ function Invoke-DeleteTrade($ctx, [int]$id) {
     $trades = @(Get-Trades)   # @() - a 1-item result would otherwise be unwrapped
     $remaining = @($trades | Where-Object { $_.id -ne $id })
     if ($remaining.Count -eq $trades.Count) { Send-Text $ctx 404 "trade $id not found"; return }
+
+    # Would the portfolio still be valid without it? (e.g. a later sell needs this buy)
+    Add-MissingRates $remaining
+    $err = Test-Ledger $remaining
+    if ($err) { Send-Text $ctx 400 "Can't delete: without it, $err"; return }
+
     Save-Trades $remaining
     Send-Response $ctx 204 ([byte[]]@()) $null
 }
