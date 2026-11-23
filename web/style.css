@@ -26,32 +26,40 @@ body {
    Fixed layer behind everything. The images are made grayscale and blended
    into the background color (luminosity blend), at low opacity - so the
    page still reads as ONE color, with the faces only faintly visible. */
+/* The screen is split into a 2x2 grid; each face sits centered in its own
+   quarter. Size = 46% of the SMALLER screen side (vw = width, vh = height),
+   so a face always fits inside its quarter on phones and desktops alike:
+   no overlapping and no cropping at the screen edges. */
 .bg-faces {
     position: fixed;
     inset: 0;
     z-index: -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    place-items: center;    /* center each face in its cell */
     overflow: hidden;
     pointer-events: none;   /* never blocks taps */
 }
 .face {
-    position: absolute;
-    width: 48vmax;
-    height: 48vmax;
+    width: min(46vw, 46vh);
+    height: min(46vw, 46vh);
     background-size: cover;
-    background-position: center;
+    background-position: center top;   /* portraits: keep the head, crop below */
     border-radius: 50%;
     filter: grayscale(1) contrast(1.1);
     mix-blend-mode: luminosity;
     opacity: 0.14;
     /* soft round edges instead of a hard image border */
-    -webkit-mask-image: radial-gradient(circle, #000 45%, transparent 70%);
-    mask-image: radial-gradient(circle, #000 45%, transparent 70%);
+    -webkit-mask-image: radial-gradient(circle, #000 55%, transparent 71%);
+    mask-image: radial-gradient(circle, #000 55%, transparent 71%);
 }
-/* One face per corner, pushed partly off-screen so they frame the content */
-.face-1 { background-image: url("img/face-1.webp"); top: -10vmax;    left: -16vmax;  transform: rotate(-8deg); }
-.face-2 { background-image: url("img/face-2.webp"); top: -6vmax;     right: -18vmax; transform: rotate(6deg); }
-.face-3 { background-image: url("img/face-3.webp"); bottom: -14vmax; left: -12vmax;  transform: rotate(-3deg); }
-.face-4 { background-image: url("img/face-4.webp"); bottom: -10vmax; right: -14vmax; transform: rotate(5deg); }
+/* Grid order: 1 = top-left, 2 = top-right, 3 = bottom-left, 4 = bottom-right */
+.face-1 { background-image: url("img/face-1.webp"); transform: rotate(-6deg); }
+.face-2 { background-image: url("img/face-2.webp"); transform: rotate(5deg); }
+.face-3 { background-image: url("img/face-3.webp"); transform: rotate(-3deg); }
+.face-4 { background-image: url("img/face-4.webp"); transform: rotate(4deg); }
+/* Phone-specific overrides are at the END of this file (they must come last). */
 
 header {
     display: flex;
@@ -235,4 +243,19 @@ details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padd
     color: var(--muted);
     border: 1px solid var(--border);
     font-size: 0.8rem;
+}
+
+/* ---- Phones ----
+   The cards cover almost the whole width, so let more of the faces show
+   through: more transparent cards, no blur, stronger faces.
+   A media query applies these rules only when the screen is narrow.
+   This block must stay at the END of the file: with equal specificity,
+   the rule that comes later wins. */
+@media (max-width: 600px) {
+    .face { opacity: 0.32; }
+    .card {
+        background: rgba(38, 31, 72, 0.42);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
 }
