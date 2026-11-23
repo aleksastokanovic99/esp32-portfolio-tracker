@@ -17,3 +17,6 @@ include/secrets.h
 # OS
 .DS_Store
 Thumbs.db
+
+# Personal background images (likenesses of real people - keep them local)
+web/img/face-*

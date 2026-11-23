@@ -201,7 +201,7 @@ function pickSuggestion(item) {
 
 function renderSuggestions(items) {
     if (items.length === 0) {
-        showSuggestionInfo("No matching symbol found.");
+        showSuggestionInfo("Nothing found 🤷 - check the spelling.");
         return;
     }
     suggestionsEl.innerHTML = "";
@@ -237,7 +237,7 @@ function onSymbolInput() {
     // send a request (and spend API quota) for every single keystroke.
     searchTimer = setTimeout(async () => {
         const seq = ++searchSeq;
-        showSuggestionInfo("Searching...");
+        showSuggestionInfo("Searching… 🔎");
         try {
             const items = await api.searchSymbols(assetTypeEl.value, query);
             if (seq === searchSeq) renderSuggestions(items);
@@ -449,7 +449,7 @@ function renderPosition(p) {
         li.append(r);
     }
     if (!p.hasPrice) {
-        const w = line("Price unavailable - valued at cost");
+        const w = line("⚠️ No price right now - valued at cost");
         w.children[0].className = "warn";
         li.append(w);
     }
@@ -463,7 +463,7 @@ async function renderPortfolio() {
     const closedList = document.getElementById("closed-positions");
     const closedSection = document.getElementById("closed-section");
 
-    status.textContent = "Loading prices...";
+    status.textContent = "Asking the market… ⏳";
     let data;
     try {
         data = await api.getPortfolio();
@@ -495,7 +495,7 @@ async function renderPortfolio() {
 
     const time = new Date().toLocaleTimeString();
     status.textContent = data.positions.length === 0
-        ? "No positions yet - add a trade below."
+        ? "Nothing here yet - add your first trade below 👇"
         : `EUR/USD ${data.usdPerEur.toFixed(4)} · updated ${time}`;
 }
 

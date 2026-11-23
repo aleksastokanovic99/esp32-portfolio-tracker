@@ -8,15 +8,24 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <!-- Decorative background faces: put your own images in web/img/
+         (face-1.webp, face-2.webp, face-3.webp). Missing images are simply
+         not shown. aria-hidden = ignored by screen readers. -->
+    <div class="bg-faces" aria-hidden="true">
+        <span class="face face-1"></span>
+        <span class="face face-2"></span>
+        <span class="face face-3"></span>
+    </div>
+
     <header>
-        <h1>Portfolio Tracker</h1>
+        <h1>📈 Portfolio Tracker <small class="tagline">stonks, but organized</small></h1>
         <span id="mode-badge" class="badge"></span>
     </header>
 
     <main>
         <section class="card">
             <div class="card-header">
-                <h2>Portfolio</h2>
+                <h2>💼 Portfolio</h2>
                 <button type="button" id="refresh" class="small">Refresh</button>
             </div>
             <p id="portfolio-status" class="muted"></p>
@@ -46,7 +55,7 @@
         </section>
 
         <section class="card">
-            <h2>Add trade</h2>
+            <h2>✍️ New trade</h2>
             <form id="trade-form" novalidate>
                 <!-- BUY / SELL as a two-button toggle -->
                 <div class="toggle">
@@ -96,13 +105,13 @@
                 </div>
 
                 <p id="form-error" class="error" hidden></p>
-                <button type="submit">Save trade</button>
+                <button type="submit">Save trade 🚀</button>
             </form>
         </section>
 
         <section class="card">
-            <h2>Trades</h2>
-            <p id="empty-trades" class="muted">No trades yet.</p>
+            <h2>🧾 Trade history</h2>
+            <p id="empty-trades" class="muted">No trades yet. Every whale started as a shrimp 🦐</p>
             <ul id="trade-list" class="trade-list"></ul>
         </section>
     </main>

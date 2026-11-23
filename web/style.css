@@ -1,35 +1,72 @@
 /* Mobile-first dark theme. Kept small - it will be stored in ESP32 flash. */
 
 :root {
-    --bg: #0f1115;
-    --card: #1a1d24;
-    --border: #2a2f3a;
-    --text: #e6e6e6;
-    --muted: #8a909c;
+    --bg: #1b1535;                       /* the one background color (deep indigo) */
+    --card: rgba(38, 31, 72, 0.72);      /* semi-transparent, background shows through */
+    --border: rgba(255, 255, 255, 0.10);
+    --text: #f0edff;
+    --muted: #a9a2cc;
     --accent: #f7931a;   /* bitcoin orange */
-    --green: #2ecc71;
-    --red: #e74c3c;
+    --green: #3ddc84;
+    --red: #ff5c7a;
+    --radius: 18px;
 }
 
 * { box-sizing: border-box; }
 
 body {
     margin: 0;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    /* ui-rounded = SF Pro Rounded on iPhone/Mac; falls back to the normal system font */
+    font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
 }
+
+/* ---- Decorative background faces ----
+   Fixed layer behind everything. The images are made grayscale and blended
+   into the background color (luminosity blend), at low opacity - so the
+   page still reads as ONE color, with the faces only faintly visible. */
+.bg-faces {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;   /* never blocks taps */
+}
+.face {
+    position: absolute;
+    width: 55vmax;
+    height: 55vmax;
+    background-size: cover;
+    background-position: center;
+    border-radius: 50%;
+    filter: grayscale(1) contrast(1.1);
+    mix-blend-mode: luminosity;
+    opacity: 0.14;
+    /* soft round edges instead of a hard image border */
+    -webkit-mask-image: radial-gradient(circle, #000 45%, transparent 70%);
+    mask-image: radial-gradient(circle, #000 45%, transparent 70%);
+}
+.face-1 { background-image: url("img/face-1.webp"); top: -12vmax;   left: -18vmax; transform: rotate(-8deg); }
+.face-2 { background-image: url("img/face-2.webp"); top: 30vh;      right: -22vmax; transform: rotate(6deg); }
+.face-3 { background-image: url("img/face-3.webp"); bottom: -16vmax; left: -6vmax;  transform: rotate(-3deg); }
 
 header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 16px;
-    border-bottom: 1px solid var(--border);
 }
 
-h1 { font-size: 1.2rem; margin: 0; }
-h2 { font-size: 1rem; margin: 0 0 12px; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 0 0 12px; }
+.tagline {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--muted);
+    font-style: italic;
+}
 
 main {
     max-width: 520px;    /* phone-sized column, also looks fine on desktop */
@@ -40,9 +77,12 @@ main {
 .card {
     background: var(--card);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 12px;
+    border-radius: var(--radius);
+    padding: 18px;
+    margin-bottom: 14px;
+    backdrop-filter: blur(10px);           /* frosted glass over the faces */
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 label {
@@ -58,9 +98,9 @@ input, select, button {
     padding: 10px;
     font-size: 1rem;     /* >= 16px stops iOS from zooming into inputs */
     color: var(--text);
-    background: var(--bg);
+    background: rgba(15, 11, 32, 0.6);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
 }
 
 input:focus, select:focus { outline: 2px solid var(--accent); }
@@ -71,10 +111,12 @@ input:focus, select:focus { outline: 2px solid var(--accent); }
 button {
     background: var(--accent);
     color: #000;
-    font-weight: 600;
+    font-weight: 700;
     border: none;
     cursor: pointer;
+    transition: transform 0.1s;
 }
+button:active { transform: scale(0.97); }   /* small "press" feedback */
 
 /* BUY / SELL toggle: hide the radio circles, style the labels as buttons */
 .toggle { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -85,7 +127,7 @@ button {
     padding: 10px;
     text-align: center;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
     cursor: pointer;
     color: var(--text);
 }
@@ -117,7 +159,7 @@ button {
     overflow-y: auto;
     background: var(--card);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
 }
 .suggestions li { padding: 10px; border-top: 1px solid var(--border); color: var(--text); }
 .suggestions li:first-child { border-top: none; }
