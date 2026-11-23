@@ -35,8 +35,8 @@ body {
 }
 .face {
     position: absolute;
-    width: 55vmax;
-    height: 55vmax;
+    width: 48vmax;
+    height: 48vmax;
     background-size: cover;
     background-position: center;
     border-radius: 50%;
@@ -47,9 +47,11 @@ body {
     -webkit-mask-image: radial-gradient(circle, #000 45%, transparent 70%);
     mask-image: radial-gradient(circle, #000 45%, transparent 70%);
 }
-.face-1 { background-image: url("img/face-1.webp"); top: -12vmax;   left: -18vmax; transform: rotate(-8deg); }
-.face-2 { background-image: url("img/face-2.webp"); top: 30vh;      right: -22vmax; transform: rotate(6deg); }
-.face-3 { background-image: url("img/face-3.webp"); bottom: -16vmax; left: -6vmax;  transform: rotate(-3deg); }
+/* One face per corner, pushed partly off-screen so they frame the content */
+.face-1 { background-image: url("img/face-1.webp"); top: -10vmax;    left: -16vmax;  transform: rotate(-8deg); }
+.face-2 { background-image: url("img/face-2.webp"); top: -6vmax;     right: -18vmax; transform: rotate(6deg); }
+.face-3 { background-image: url("img/face-3.webp"); bottom: -14vmax; left: -12vmax;  transform: rotate(-3deg); }
+.face-4 { background-image: url("img/face-4.webp"); bottom: -10vmax; right: -14vmax; transform: rotate(5deg); }
 
 header {
     display: flex;
