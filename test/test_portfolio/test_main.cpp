@@ -1,35 +1,10 @@
 // Desktop tests for the portfolio logic (no ESP32 needed).
-//
-// Build & run from the project root:
-//   g++ -std=c++17 -Wall -Ilib/portfolio lib/portfolio/Portfolio.cpp test/test_portfolio/test_main.cpp -o build/test_portfolio
-//   ./build/test_portfolio
+// Run with: ./scripts/run_tests.sh
 
-#include <cmath>
-#include <cstdio>
+#include "../TestHelpers.h"
 
 #include "Portfolio.h"
 #include "Units.h"
-
-static int g_failures = 0;
-
-// Compares doubles with a small tolerance (floating point is not exact).
-#define EXPECT_NEAR(actual, expected)                                          \
-    do {                                                                       \
-        double a_ = (actual), e_ = (expected);                                 \
-        if (std::fabs(a_ - e_) > 1e-6) {                                       \
-            std::printf("  FAIL %s:%d  %s = %.6f, expected %.6f\n", __FILE__,  \
-                        __LINE__, #actual, a_, e_);                            \
-            g_failures++;                                                      \
-        }                                                                      \
-    } while (0)
-
-#define EXPECT_TRUE(cond)                                                      \
-    do {                                                                       \
-        if (!(cond)) {                                                         \
-            std::printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);      \
-            g_failures++;                                                      \
-        }                                                                      \
-    } while (0)
 
 // The example from our discussion:
 // buy 1 @ 50k, buy 1 @ 70k, sell 1 @ 80k, current price 75k.
@@ -136,11 +111,5 @@ int main() {
     test_currency_mismatch_is_rejected();
     test_portfolio_totals_in_eur();
     test_gold_in_grams();
-
-    if (g_failures == 0) {
-        std::printf("\nALL TESTS PASSED\n");
-        return 0;
-    }
-    std::printf("\n%d CHECK(S) FAILED\n", g_failures);
-    return 1;
+    return reportResults();
 }

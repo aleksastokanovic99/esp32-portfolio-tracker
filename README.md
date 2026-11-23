@@ -19,6 +19,7 @@ pio device monitor     # serial monitor (115200)
 - [ ] **v1** – WiFi + live BTC price (CoinGecko API)
 - [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
 - [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
+  - [ ] convert USD trades to EUR using the historical rate on the trade date (Frankfurter)
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone
 - [ ] **v5** – multi-screen UI with touch navigation
 - [ ] **v6** – polish: WiFi setup portal, error handling, screenshots

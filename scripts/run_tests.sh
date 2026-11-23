@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Builds and runs all desktop unit tests (no ESP32 needed).
+# Usage (from the project root, in Git Bash): ./scripts/run_tests.sh
+#
+# Requires g++ (e.g. MSYS2 on Windows). ArduinoJson is a single header that
+# is downloaded once into build/deps (build/ is ignored by git).
+
+set -e
+cd "$(dirname "$0")/.."
+
+# MSYS2 default location on Windows - harmless if it doesn't exist.
+export PATH="/c/msys64/ucrt64/bin:$PATH"
+
+ARDUINOJSON_VERSION="7.4.3"
+DEPS="build/deps"
+mkdir -p "$DEPS"
+if [ ! -f "$DEPS/ArduinoJson.h" ]; then
+    echo "Downloading ArduinoJson $ARDUINOJSON_VERSION..."
+    curl -sSL -o "$DEPS/ArduinoJson.h" \
+        "https://github.com/bblanchon/ArduinoJson/releases/download/v$ARDUINOJSON_VERSION/ArduinoJson-v$ARDUINOJSON_VERSION.h"
+fi
+
+CXXFLAGS="-std=c++17 -Wall -Wextra -Ilib/portfolio -Ilib/prices -I$DEPS"
+
+echo "=== test_portfolio"
+g++ $CXXFLAGS lib/portfolio/Portfolio.cpp test/test_portfolio/test_main.cpp -o build/test_portfolio
+./build/test_portfolio
+
+echo
+echo "=== test_prices"
+g++ $CXXFLAGS lib/prices/PriceParsers.cpp test/test_prices/test_main.cpp -o build/test_prices
+./build/test_prices
