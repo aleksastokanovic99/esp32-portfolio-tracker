@@ -1,10 +1,10 @@
-// Iteracija 0: "Hello display"
-// Cilj: proveriti da toolchain, upload i konfiguracija displeja rade.
+// Iteration 0: "Hello display"
+// Goal: verify that the toolchain, upload and display configuration work.
 
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 
-TFT_eSPI tft;  // pinovi i drajver dolaze iz build_flags u platformio.ini
+TFT_eSPI tft;  // pins and driver come from build_flags in platformio.ini
 
 void setup() {
     Serial.begin(115200);
@@ -15,7 +15,7 @@ void setup() {
     tft.fillScreen(TFT_BLACK);
 
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.setTextDatum(MC_DATUM);  // tekst centriran oko zadate tacke
+    tft.setTextDatum(MC_DATUM);  // text centered on the given point
     tft.drawString("Portfolio Tracker", tft.width() / 2, tft.height() / 2 - 20, 4);
 
     tft.setTextColor(TFT_ORANGE, TFT_BLACK);
@@ -23,5 +23,5 @@ void setup() {
 }
 
 void loop() {
-    // Za sada nista - u sledecoj iteraciji ovde ide osvezavanje cene BTC-a.
+    // Nothing yet - BTC price refresh will go here in a later iteration.
 }

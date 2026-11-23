@@ -5,7 +5,7 @@
 .vscode/launch.json
 .vscode/ipch
 
-# Tajne (WiFi lozinke, API kljucevi) - NIKAD na GitHub
+# Secrets (WiFi passwords, API keys) - NEVER commit
 include/secrets.h
 
 # OS
