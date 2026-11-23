@@ -6,7 +6,8 @@ static const double kQtyEpsilon = 1e-9;
 
 // ---------------- Position ----------------
 
-Position::Position(const std::string& symbol) : symbol_(symbol) {}
+Position::Position(const std::string& symbol, Currency currency)
+    : symbol_(symbol), currency_(currency) {}
 
 bool Position::buy(double qty, double price) {
     if (qty <= 0.0 || price <= 0.0) {
@@ -65,15 +66,18 @@ const Position* Portfolio::find(const std::string& symbol) const {
     return nullptr;
 }
 
-bool Portfolio::buy(const std::string& symbol, double qty, double price) {
+bool Portfolio::buy(const std::string& symbol, Currency currency, double qty, double price) {
     Position* p = findMutable(symbol);
     if (p == nullptr) {
         // Validate before creating, so a bad trade doesn't leave an empty position.
         if (qty <= 0.0 || price <= 0.0) {
             return false;
         }
-        positions_.emplace_back(symbol);
+        positions_.emplace_back(symbol, currency);
         p = &positions_.back();
+    } else if (p->currency() != currency) {
+        // Mixing currencies would make the average price meaningless.
+        return false;
     }
     return p->buy(qty, price);
 }
@@ -92,26 +96,42 @@ bool Portfolio::setCurrentPrice(const std::string& symbol, double price) {
     return true;
 }
 
-double Portfolio::totalInvested() const {
+bool Portfolio::setEurUsdRate(double usdPerEur) {
+    if (usdPerEur <= 0.0) {
+        return false;
+    }
+    usdPerEur_ = usdPerEur;
+    return true;
+}
+
+double Portfolio::toEur(double amount, Currency currency) const {
+    if (currency == Currency::EUR) {
+        return amount;
+    }
+    // USD -> EUR. Without a rate we can't convert, so contribute nothing.
+    return hasFxRate() ? amount / usdPerEur_ : 0.0;
+}
+
+double Portfolio::totalInvestedEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += p.invested();
+    for (const Position& p : positions_) sum += toEur(p.invested(), p.currency());
     return sum;
 }
 
-double Portfolio::totalValue() const {
+double Portfolio::totalValueEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += p.marketValue();
+    for (const Position& p : positions_) sum += toEur(p.marketValue(), p.currency());
     return sum;
 }
 
-double Portfolio::totalRealisedPnl() const {
+double Portfolio::totalRealisedPnlEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += p.realisedPnl();
+    for (const Position& p : positions_) sum += toEur(p.realisedPnl(), p.currency());
     return sum;
 }
 
-double Portfolio::totalUnrealisedPnl() const {
+double Portfolio::totalUnrealisedPnlEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += p.unrealisedPnl();
+    for (const Position& p : positions_) sum += toEur(p.unrealisedPnl(), p.currency());
     return sum;
 }
