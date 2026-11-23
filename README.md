@@ -14,6 +14,16 @@ pio run -t upload      # build & flash
 pio device monitor     # serial monitor (115200)
 ```
 
+## Development without the board
+```bash
+./scripts/run_tests.sh     # C++ unit tests on the PC (needs g++), run in Git Bash
+```
+```powershell
+# Local stand-in for the ESP32 web server: serves web/ and the same REST API
+powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
+# -> open http://localhost:8080/
+```
+
 ## Roadmap
 - [x] **v0** – project setup, "Hello display"
 - [ ] **v1** – WiFi + live BTC price (CoinGecko API)

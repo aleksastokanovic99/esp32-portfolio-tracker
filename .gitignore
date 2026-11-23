@@ -1,6 +1,9 @@
 # Desktop test builds
 build/
 
+# Local dev server data (your real trades - keep private)
+dev-data/
+
 # PlatformIO
 .pio/
 .vscode/.browse.c_cpp.db*
