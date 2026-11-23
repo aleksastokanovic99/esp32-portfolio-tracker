@@ -6,36 +6,53 @@ static const double kQtyEpsilon = 1e-9;
 
 // ---------------- Position ----------------
 
-Position::Position(const std::string& symbol, Currency currency)
-    : symbol_(symbol), currency_(currency) {}
+Position::Position(const std::string& id, Currency currency)
+    : id_(id), currency_(currency) {}
 
-bool Position::buy(double qty, double price) {
-    if (qty <= 0.0 || price <= 0.0) {
+double Position::priceInEur(double price, double usdPerEur) const {
+    if (currency_ == Currency::EUR) {
+        return price;
+    }
+    return usdPerEur > 0.0 ? price / usdPerEur : 0.0;
+}
+
+bool Position::buy(double qty, double price, double usdPerEur) {
+    double priceEur = priceInEur(price, usdPerEur);
+    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0) {
         return false;
     }
-    double totalCost = quantity_ * avgBuyPrice_ + qty * price;
-    quantity_ += qty;
-    avgBuyPrice_ = totalCost / quantity_;
+    // Same weighted-average formula, once in our currency and once in EUR.
+    double newQty = quantity_ + qty;
+    avgBuyPrice_ = (quantity_ * avgBuyPrice_ + qty * price) / newQty;
+    avgBuyPriceEur_ = (quantity_ * avgBuyPriceEur_ + qty * priceEur) / newQty;
+    quantity_ = newQty;
     return true;
 }
 
-bool Position::sell(double qty, double price) {
-    if (qty <= 0.0 || price <= 0.0 || qty > quantity_ + kQtyEpsilon) {
+bool Position::sell(double qty, double price, double usdPerEur) {
+    double priceEur = priceInEur(price, usdPerEur);
+    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0 || qty > quantity_ + kQtyEpsilon) {
         return false;
     }
     realisedPnl_ += (price - avgBuyPrice_) * qty;
+    realisedPnlEur_ += (priceEur - avgBuyPriceEur_) * qty;
     quantity_ -= qty;
 
     if (quantity_ < kQtyEpsilon) {
         // Position fully closed - reset so the next buy starts fresh.
         quantity_ = 0.0;
         avgBuyPrice_ = 0.0;
+        avgBuyPriceEur_ = 0.0;
     }
     return true;
 }
 
 double Position::invested() const {
     return quantity_ * avgBuyPrice_;
+}
+
+double Position::investedEur() const {
+    return quantity_ * avgBuyPriceEur_;
 }
 
 double Position::marketValue() const {
@@ -48,47 +65,51 @@ double Position::unrealisedPnl() const {
 
 // ---------------- Portfolio ----------------
 
-Position* Portfolio::findMutable(const std::string& symbol) {
+Position* Portfolio::findMutable(const std::string& id) {
     for (Position& p : positions_) {
-        if (p.symbol() == symbol) {
+        if (p.id() == id) {
             return &p;
         }
     }
     return nullptr;
 }
 
-const Position* Portfolio::find(const std::string& symbol) const {
+const Position* Portfolio::find(const std::string& id) const {
     for (const Position& p : positions_) {
-        if (p.symbol() == symbol) {
+        if (p.id() == id) {
             return &p;
         }
     }
     return nullptr;
 }
 
-bool Portfolio::buy(const std::string& symbol, Currency currency, double qty, double price) {
-    Position* p = findMutable(symbol);
+bool Portfolio::buy(const std::string& id, Currency currency, double qty, double price,
+                    double usdPerEur) {
+    Position* p = findMutable(id);
     if (p == nullptr) {
-        // Validate before creating, so a bad trade doesn't leave an empty position.
-        if (qty <= 0.0 || price <= 0.0) {
+        // Try the trade on a temporary position first, so an invalid trade
+        // doesn't leave an empty position behind.
+        Position fresh(id, currency);
+        if (!fresh.buy(qty, price, usdPerEur)) {
             return false;
         }
-        positions_.emplace_back(symbol, currency);
-        p = &positions_.back();
-    } else if (p->currency() != currency) {
+        positions_.push_back(fresh);
+        return true;
+    }
+    if (p->currency() != currency) {
         // Mixing currencies would make the average price meaningless.
         return false;
     }
-    return p->buy(qty, price);
+    return p->buy(qty, price, usdPerEur);
 }
 
-bool Portfolio::sell(const std::string& symbol, double qty, double price) {
-    Position* p = findMutable(symbol);
-    return p != nullptr && p->sell(qty, price);
+bool Portfolio::sell(const std::string& id, double qty, double price, double usdPerEur) {
+    Position* p = findMutable(id);
+    return p != nullptr && p->sell(qty, price, usdPerEur);
 }
 
-bool Portfolio::setCurrentPrice(const std::string& symbol, double price) {
-    Position* p = findMutable(symbol);
+bool Portfolio::setCurrentPrice(const std::string& id, double price) {
+    Position* p = findMutable(id);
     if (p == nullptr) {
         return false;
     }
@@ -114,7 +135,7 @@ double Portfolio::toEur(double amount, Currency currency) const {
 
 double Portfolio::totalInvestedEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += toEur(p.invested(), p.currency());
+    for (const Position& p : positions_) sum += p.investedEur();
     return sum;
 }
 
@@ -126,12 +147,10 @@ double Portfolio::totalValueEur() const {
 
 double Portfolio::totalRealisedPnlEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += toEur(p.realisedPnl(), p.currency());
+    for (const Position& p : positions_) sum += p.realisedPnlEur();
     return sum;
 }
 
 double Portfolio::totalUnrealisedPnlEur() const {
-    double sum = 0.0;
-    for (const Position& p : positions_) sum += toEur(p.unrealisedPnl(), p.currency());
-    return sum;
+    return totalValueEur() - totalInvestedEur();
 }

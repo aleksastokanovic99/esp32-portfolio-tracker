@@ -27,6 +27,11 @@ g++ $CXXFLAGS lib/portfolio/Portfolio.cpp test/test_portfolio/test_main.cpp -o b
 ./build/test_portfolio
 
 echo
+echo "=== test_ledger"
+g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp test/test_ledger/test_main.cpp -o build/test_ledger
+./build/test_ledger
+
+echo
 echo "=== test_prices"
 g++ $CXXFLAGS lib/prices/PriceParsers.cpp test/test_prices/test_main.cpp -o build/test_prices
 ./build/test_prices

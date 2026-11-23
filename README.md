@@ -29,7 +29,9 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 - [ ] **v1** – WiFi + live BTC price (CoinGecko API)
 - [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
 - [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
-  - [ ] convert USD trades to EUR using the historical rate on the trade date (Frankfurter)
+  - [x] trade ledger: portfolio is rebuilt by replaying trades in date order
+  - [x] EUR cost basis using the historical EUR/USD rate on each trade date
+  - [ ] fetch the historical rate from Frankfurter when a trade is added
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone
 - [ ] **v5** – multi-screen UI with touch navigation
 - [ ] **v6** – polish: WiFi setup portal, error handling, screenshots

@@ -7,11 +7,14 @@
 //   - unrealised PnL = (current_price - avg) * qty
 //
 // Currencies:
-//   Each position lives in its own currency (the one it was bought in).
-//   Per-position values are in that currency; portfolio totals are in EUR,
-//   converted using the current EUR/USD rate.
-//   Simplification: USD amounts are converted at TODAY's rate, so gains or
-//   losses caused purely by FX movements are not tracked separately.
+//   Each position lives in its own currency (the one it was traded in), and
+//   ALSO tracks its cost basis in EUR, converted at the EUR/USD rate on the
+//   date of each trade (historical rate). This way EUR totals include the
+//   gains/losses caused by exchange rate movements:
+//     invested (EUR)   = qty * avg buy price in EUR (historical rates)
+//     value (EUR)      = qty * current price, converted at TODAY's rate
+//     unrealised (EUR) = value (EUR) - invested (EUR)
+//     realised (EUR)   = each sale's proceeds at that day's rate - EUR cost
 
 #pragma once
 
@@ -20,61 +23,74 @@
 
 enum class Currency { USD, EUR };
 
-// A single holding, e.g. "BTC" or "AAPL".
+// A single holding, identified by a unique id (e.g. "AAPL", "bitcoin", "XAU").
 class Position {
 public:
-    Position(const std::string& symbol, Currency currency);
+    Position(const std::string& id, Currency currency);
 
-    // Records a purchase. Returns false for invalid input (qty/price <= 0).
-    bool buy(double qty, double price);
-
-    // Records a sale. Returns false if qty > held quantity or input is invalid.
-    bool sell(double qty, double price);
+    // Records a trade. `usdPerEur` is the EUR/USD rate on the trade date
+    // (how many USD one EUR bought). It is required for USD positions and
+    // ignored for EUR positions.
+    // Returns false for invalid input, or (sell) if qty > held quantity.
+    bool buy(double qty, double price, double usdPerEur);
+    bool sell(double qty, double price, double usdPerEur);
 
     void setCurrentPrice(double price) { currentPrice_ = price; }
 
-    const std::string& symbol() const { return symbol_; }
+    const std::string& id() const { return id_; }
     Currency currency() const { return currency_; }
     double quantity() const { return quantity_; }
-    double avgBuyPrice() const { return avgBuyPrice_; }
     double currentPrice() const { return currentPrice_; }
-    double realisedPnl() const { return realisedPnl_; }
 
-    // All values below are in the position's own currency.
+    // In the position's own currency:
+    double avgBuyPrice() const { return avgBuyPrice_; }
+    double realisedPnl() const { return realisedPnl_; }
     double invested() const;       // cost basis of what we still hold: qty * avg
     double marketValue() const;    // qty * current price
     double unrealisedPnl() const;  // marketValue - invested
 
+    // In EUR, using historical rates from the trade dates:
+    double avgBuyPriceEur() const { return avgBuyPriceEur_; }
+    double realisedPnlEur() const { return realisedPnlEur_; }
+    double investedEur() const;    // qty * avg in EUR
+
 private:
-    std::string symbol_;
+    // Converts a price in the position's currency to EUR at the given rate.
+    // Returns <= 0 if the rate is missing for a USD position.
+    double priceInEur(double price, double usdPerEur) const;
+
+    std::string id_;
     Currency currency_;
     double quantity_ = 0.0;
     double avgBuyPrice_ = 0.0;
+    double avgBuyPriceEur_ = 0.0;
     double currentPrice_ = 0.0;
     double realisedPnl_ = 0.0;
+    double realisedPnlEur_ = 0.0;
 };
 
 // Collection of positions plus portfolio-wide totals (in EUR).
 class Portfolio {
 public:
     // Creates the position if it does not exist yet.
-    // Fails if the symbol already exists with a different currency.
-    bool buy(const std::string& symbol, Currency currency, double qty, double price);
-    bool sell(const std::string& symbol, double qty, double price);
+    // Fails if the id already exists with a different currency.
+    bool buy(const std::string& id, Currency currency, double qty, double price,
+             double usdPerEur);
+    bool sell(const std::string& id, double qty, double price, double usdPerEur);
 
-    // Returns false if we don't hold this symbol.
-    bool setCurrentPrice(const std::string& symbol, double price);
+    // Returns false if we don't hold this id.
+    bool setCurrentPrice(const std::string& id, double price);
 
-    // How many USD one EUR buys (e.g. 1.09). Returns false if rate <= 0.
+    // TODAY's rate: how many USD one EUR buys (e.g. 1.09). Returns false if <= 0.
     bool setEurUsdRate(double usdPerEur);
     bool hasFxRate() const { return usdPerEur_ > 0.0; }
 
-    // Converts an amount in the given currency to EUR.
+    // Converts an amount to EUR at today's rate.
     // Totals are only meaningful when hasFxRate() is true.
     double toEur(double amount, Currency currency) const;
 
     // Returns nullptr if not found.
-    const Position* find(const std::string& symbol) const;
+    const Position* find(const std::string& id) const;
     const std::vector<Position>& positions() const { return positions_; }
 
     double totalInvestedEur() const;
@@ -83,7 +99,7 @@ public:
     double totalUnrealisedPnlEur() const;
 
 private:
-    Position* findMutable(const std::string& symbol);
+    Position* findMutable(const std::string& id);
 
     std::vector<Position> positions_;
     double usdPerEur_ = 0.0;  // 0 = not set yet
