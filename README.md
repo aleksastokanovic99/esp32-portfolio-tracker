@@ -1,0 +1,24 @@
+# ESP32 Portfolio Tracker & Market Watch
+
+Embedded portfolio tracker running on an **ESP32-2432S024** ("Cheap Yellow Display", 2.4" ILI9341 TFT).
+Shows live prices of Bitcoin, gold and stocks, and tracks a personal portfolio
+(avg buy, quantity, realised / unrealised PnL) entered from a phone.
+
+## Hardware
+- ESP32-2432S024 (ESP32-WROOM-32, 240x320 ILI9341 SPI display, touch)
+
+## Build
+Built with [PlatformIO](https://platformio.org/):
+```bash
+pio run -t upload      # build & flash
+pio device monitor     # serial monitor (115200)
+```
+
+## Roadmap
+- [x] **v0** – project setup, "Hello display"
+- [ ] **v1** – WiFi + live BTC price (CoinGecko API)
+- [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
+- [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
+- [ ] **v4** – web UI served by ESP32 for adding trades from a phone
+- [ ] **v5** – multi-screen UI with touch navigation
+- [ ] **v6** – polish: WiFi setup portal, error handling, screenshots
