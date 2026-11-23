@@ -56,7 +56,7 @@ double Position::investedEur() const {
 }
 
 double Position::marketValue() const {
-    return quantity_ * currentPrice_;
+    return hasCurrentPrice() ? quantity_ * currentPrice_ : invested();
 }
 
 double Position::unrealisedPnl() const {
@@ -133,6 +133,15 @@ double Portfolio::toEur(double amount, Currency currency) const {
     return hasFxRate() ? amount / usdPerEur_ : 0.0;
 }
 
+double Portfolio::valueEur(const Position& p) const {
+    // No price -> use the EUR cost basis, so unrealised PnL is exactly 0.
+    return p.hasCurrentPrice() ? toEur(p.marketValue(), p.currency()) : p.investedEur();
+}
+
+double Portfolio::unrealisedPnlEur(const Position& p) const {
+    return valueEur(p) - p.investedEur();
+}
+
 double Portfolio::totalInvestedEur() const {
     double sum = 0.0;
     for (const Position& p : positions_) sum += p.investedEur();
@@ -141,7 +150,7 @@ double Portfolio::totalInvestedEur() const {
 
 double Portfolio::totalValueEur() const {
     double sum = 0.0;
-    for (const Position& p : positions_) sum += toEur(p.marketValue(), p.currency());
+    for (const Position& p : positions_) sum += valueEur(p);
     return sum;
 }
 

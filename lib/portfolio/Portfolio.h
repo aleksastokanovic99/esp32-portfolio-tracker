@@ -42,11 +42,16 @@ public:
     double quantity() const { return quantity_; }
     double currentPrice() const { return currentPrice_; }
 
+    // False until a current price is set (e.g. the price API failed).
+    // Without a price the position is valued at its cost basis, so it
+    // shows 0 unrealised PnL instead of a fake -100% loss.
+    bool hasCurrentPrice() const { return currentPrice_ > 0.0; }
+
     // In the position's own currency:
     double avgBuyPrice() const { return avgBuyPrice_; }
     double realisedPnl() const { return realisedPnl_; }
     double invested() const;       // cost basis of what we still hold: qty * avg
-    double marketValue() const;    // qty * current price
+    double marketValue() const;    // qty * current price (cost basis if no price)
     double unrealisedPnl() const;  // marketValue - invested
 
     // In EUR, using historical rates from the trade dates:
@@ -85,9 +90,16 @@ public:
     bool setEurUsdRate(double usdPerEur);
     bool hasFxRate() const { return usdPerEur_ > 0.0; }
 
+    double usdPerEur() const { return usdPerEur_; }
+
     // Converts an amount to EUR at today's rate.
     // Totals are only meaningful when hasFxRate() is true.
     double toEur(double amount, Currency currency) const;
+
+    // One position's value / unrealised PnL in EUR (today's rate for the
+    // value, historical rates for the cost basis).
+    double valueEur(const Position& p) const;
+    double unrealisedPnlEur(const Position& p) const;
 
     // Returns nullptr if not found.
     const Position* find(const std::string& id) const;

@@ -40,3 +40,8 @@ echo
 echo "=== test_storage"
 g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/storage/TradeJson.cpp test/test_storage/test_main.cpp -o build/test_storage
 ./build/test_storage
+
+echo
+echo "=== test_valuation"
+g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/portfolio/Valuation.cpp test/test_valuation/test_main.cpp -o build/test_valuation
+./build/test_valuation

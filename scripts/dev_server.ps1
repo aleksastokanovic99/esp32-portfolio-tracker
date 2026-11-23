@@ -7,6 +7,7 @@
 #   POST   /api/trades                  -> add a trade, returns it with an id
 #   DELETE /api/trades/{id}             -> delete a trade
 #   GET    /api/search?type=STOCK&q=... -> symbol search (Yahoo / CoinGecko)
+#   GET    /api/portfolio               -> positions + totals with current prices
 #
 # Trades are stored in dev-data/trades.json (ignored by git).
 # USD trades get the EUR/USD rate of their date from Frankfurter (usdPerEur).
@@ -46,6 +47,21 @@ if (-not (Test-Path $cliPath)) {
 
 # Yahoo rejects requests without a browser-like User-Agent (HTTP 429).
 $userAgent = "Mozilla/5.0"
+
+# API keys come from include/secrets.h - the same file the ESP32 firmware uses.
+# Returns $null if the file or the key is missing, or still a placeholder.
+function Read-Secret([string]$name) {
+    $path = Join-Path $root "include\secrets.h"
+    if (-not (Test-Path $path)) { return $null }
+    $m = [regex]::Match([IO.File]::ReadAllText($path), "#define\s+$name\s+`"([^`"]*)`"")
+    if (-not $m.Success -or $m.Groups[1].Value -like "your-*") { return $null }
+    return $m.Groups[1].Value
+}
+$twelveDataKey = Read-Secret "TWELVE_DATA_API_KEY"
+$coinGeckoKey  = Read-Secret "COINGECKO_API_KEY"
+if (-not $twelveDataKey) {
+    Write-Host "No TWELVE_DATA_API_KEY in include/secrets.h - US stock prices will come from Yahoo." -ForegroundColor Yellow
+}
 
 $contentTypes = @{
     ".html" = "text/html; charset=utf-8"
@@ -139,6 +155,138 @@ function Add-MissingRates($trades) {
             $t | Add-Member -NotePropertyName usdPerEur -NotePropertyValue (Get-UsdPerEur $t.date) -Force
         }
     }
+}
+
+# --- Current market prices ---
+#
+# Each source returns quotes as @{ priceId = @{ price = ...; currency = "USD"|"EUR" } }.
+# Results are cached for a short time, so reloading the page doesn't spend
+# API quota (Twelve Data: 800 credits/day, 1 credit per symbol).
+
+$cacheSeconds = 120
+$cache = @{}
+
+function Get-Cached([string]$key, [scriptblock]$fetch) {
+    $entry = $cache[$key]
+    if ($entry -and ((Get-Date) - $entry.time).TotalSeconds -lt $cacheSeconds) {
+        return $entry.value
+    }
+    $value = & $fetch
+    $cache[$key] = @{ time = Get-Date; value = $value }
+    return $value
+}
+
+function Get-FxToday {
+    Get-Cached "fx" {
+        $r = Invoke-RestMethod -UseBasicParsing "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD"
+        [double]$r.rates.USD
+    }
+}
+
+# CoinGecko gives USD and EUR, so we take the one the position uses (no conversion).
+function Get-CryptoQuotes([string[]]$ids, $currencyOf) {
+    $data = Get-Cached "crypto:$($ids -join ',')" {
+        $url = "https://api.coingecko.com/api/v3/simple/price?ids=$($ids -join ',')&vs_currencies=usd,eur"
+        $headers = @{}
+        if ($coinGeckoKey) { $headers["x-cg-demo-api-key"] = $coinGeckoKey }
+        Invoke-RestMethod -UseBasicParsing -Headers $headers $url
+    }
+    $quotes = @{}
+    foreach ($id in $ids) {
+        $cur = $currencyOf[$id]
+        $price = $data.$id.($cur.ToLower())
+        if ($price) { $quotes[$id] = @{ price = [double]$price; currency = $cur } }
+    }
+    return $quotes
+}
+
+function Get-GoldQuote {
+    $r = Get-Cached "gold" { Invoke-RestMethod -UseBasicParsing "https://api.gold-api.com/price/XAU" }
+    return @{ XAU = @{ price = [double]$r.price; currency = "USD" } }   # per troy ounce
+}
+
+# Twelve Data: one request for all US symbols. Prices come as strings, and the
+# response shape differs for one symbol vs. several (same as the C++ parser).
+function Get-TwelveDataQuotes([string[]]$symbols) {
+    $r = Get-Cached "td:$($symbols -join ',')" {
+        Invoke-RestMethod -UseBasicParsing "https://api.twelvedata.com/price?symbol=$($symbols -join ',')&apikey=$twelveDataKey"
+    }
+    if ($r.status -eq "error") { throw "Twelve Data: $($r.message)" }
+    $quotes = @{}
+    foreach ($s in $symbols) {
+        $p = if ($symbols.Count -eq 1) { $r.price } else { $r.$s.price }
+        if ($p) { $quotes[$s] = @{ price = [double]$p; currency = "USD" } }
+    }
+    return $quotes
+}
+
+# Yahoo: one request per symbol. The response says which currency the price is in.
+function Get-YahooQuote([string]$symbol) {
+    $r = Get-Cached "yahoo:$symbol" {
+        Invoke-RestMethod -UseBasicParsing -UserAgent $userAgent `
+            "https://query1.finance.yahoo.com/v8/finance/chart/$($symbol)?range=1d&interval=1d"
+    }
+    $meta = $r.chart.result[0].meta
+    # Only USD/EUR are supported; e.g. London ETFs quoted in GBp are skipped.
+    if ($meta.currency -notin @("USD", "EUR")) { return @{} }
+    return @{ $symbol = @{ price = [double]$meta.regularMarketPrice; currency = $meta.currency } }
+}
+
+# Runs one price source; a failing API only leaves its own assets without a price.
+function Add-Quotes($quotes, [string]$source, [scriptblock]$fetch) {
+    try {
+        $result = & $fetch
+        foreach ($k in $result.Keys) { $quotes[$k] = $result[$k] }
+    } catch {
+        Write-Host "  price source $source failed: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+}
+
+# Fetches today's EUR/USD rate and prices for all OPEN positions.
+function Get-MarketData($trades) {
+    # Net quantity per asset, to skip closed positions (no price needed).
+    $net = @{}; $typeOf = @{}; $currencyOf = @{}
+    foreach ($t in $trades) {
+        $sign = if ($t.side -eq "BUY") { 1 } else { -1 }
+        $net[$t.priceId] = [double]$net[$t.priceId] + $sign * [double]$t.qty
+        $typeOf[$t.priceId] = $t.assetType
+        $currencyOf[$t.priceId] = $t.currency
+    }
+    $open = @($net.Keys | Where-Object { $net[$_] -gt 1e-9 })
+
+    $crypto = @($open | Where-Object { $typeOf[$_] -eq "CRYPTO" })
+    $stocks = @($open | Where-Object { $typeOf[$_] -eq "STOCK" })
+    $us     = @($stocks | Where-Object { -not $_.Contains(".") })   # AAPL -> US
+    $eu     = @($stocks | Where-Object { $_.Contains(".") })        # VWCE.DE -> Europe
+
+    $quotes = @{}
+    if ($crypto.Count) { Add-Quotes $quotes "CoinGecko" { Get-CryptoQuotes $crypto $currencyOf } }
+    if ($open -contains "XAU") { Add-Quotes $quotes "gold-api" { Get-GoldQuote } }
+    if ($us.Count -and $twelveDataKey) { Add-Quotes $quotes "Twelve Data" { Get-TwelveDataQuotes $us } }
+    # Without a Twelve Data key, US stocks also come from Yahoo.
+    $yahoo = if ($twelveDataKey) { $eu } else { $stocks }
+    foreach ($s in $yahoo) { Add-Quotes $quotes "Yahoo $s" { Get-YahooQuote $s } }
+
+    return @{ usdPerEur = (Get-FxToday); quotes = $quotes }
+}
+
+function Invoke-GetPortfolio($ctx) {
+    $trades = @(Get-Trades)
+    Add-MissingRates $trades
+    $market = Get-MarketData $trades
+
+    $tradesTmp = [IO.Path]::GetTempFileName()
+    $marketTmp = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($tradesTmp, (ConvertTo-Json -InputObject @($trades) -Depth 5))
+        [IO.File]::WriteAllText($marketTmp, (ConvertTo-Json -InputObject $market -Depth 5))
+        $output = (& $cliPath portfolio $tradesTmp $marketTmp) -join ""
+    } finally {
+        Remove-Item $tradesTmp, $marketTmp -ErrorAction SilentlyContinue
+    }
+    # The C++ output is already the JSON we want to send.
+    $status = if ((ConvertFrom-Json $output).ok) { 200 } else { 500 }
+    Send-Response $ctx $status ([Text.Encoding]::UTF8.GetBytes($output)) $contentTypes[".json"]
 }
 
 # --- Ledger validation, done by the C++ code (build/portfolio_cli.exe) ---
@@ -258,6 +406,7 @@ function Invoke-Request($ctx) {
     elseif ($path -eq "/api/trades" -and $method -eq "POST") { Invoke-AddTrade $ctx }
     elseif ($path -match '^/api/trades/(\d+)$' -and $method -eq "DELETE") { Invoke-DeleteTrade $ctx ([int]$Matches[1]) }
     elseif ($path -eq "/api/search" -and $method -eq "GET")  { Invoke-Search $ctx }
+    elseif ($path -eq "/api/portfolio" -and $method -eq "GET") { Invoke-GetPortfolio $ctx }
     elseif ($path.StartsWith("/api/"))                       { Send-Text $ctx 404 "unknown endpoint" }
     elseif ($method -eq "GET")                               { Send-StaticFile $ctx $path }
     else                                                     { Send-Text $ctx 405 "method not allowed" }

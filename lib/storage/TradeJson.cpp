@@ -25,6 +25,7 @@ static std::string parseTrade(JsonObjectConst obj, Trade& t) {
     else return "invalid currency";
 
     t.symbol = obj["symbol"] | "";
+    t.name = obj["name"] | "";
     t.priceId = obj["priceId"] | "";
     t.date = obj["date"] | "";
     t.qty = obj["qty"] | 0.0;

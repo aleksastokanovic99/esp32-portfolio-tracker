@@ -15,6 +15,37 @@
 
     <main>
         <section class="card">
+            <div class="card-header">
+                <h2>Portfolio</h2>
+                <button type="button" id="refresh" class="small">Refresh</button>
+            </div>
+            <p id="portfolio-status" class="muted"></p>
+            <div id="totals" class="totals" hidden>
+                <div class="total main">
+                    <span class="label">Portfolio value</span>
+                    <span id="total-value" class="value"></span>
+                </div>
+                <div class="total">
+                    <span class="label">Invested</span>
+                    <span id="total-invested" class="value"></span>
+                </div>
+                <div class="total">
+                    <span class="label">Unrealised PnL</span>
+                    <span id="total-unrealised" class="value"></span>
+                </div>
+                <div class="total">
+                    <span class="label">Realised PnL</span>
+                    <span id="total-realised" class="value"></span>
+                </div>
+            </div>
+            <ul id="positions" class="positions"></ul>
+            <details id="closed-section" hidden>
+                <summary>Closed positions</summary>
+                <ul id="closed-positions" class="positions"></ul>
+            </details>
+        </section>
+
+        <section class="card">
             <h2>Add trade</h2>
             <form id="trade-form" novalidate>
                 <!-- BUY / SELL as a two-button toggle -->

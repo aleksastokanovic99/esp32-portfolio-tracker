@@ -49,6 +49,11 @@ const realApi = {
         const res = await fetch(`/api/trades/${id}`, { method: "DELETE" });
         if (!res.ok) throw new Error(await res.text() || `Server error ${res.status}`);
     },
+    async getPortfolio() {
+        const res = await fetch("/api/portfolio");
+        if (!res.ok) throw new Error(`Server error ${res.status}`);
+        return res.json();
+    },
     // The ESP32 forwards the search to Yahoo / CoinGecko. The browser can't
     // call Yahoo directly because Yahoo doesn't allow cross-origin (CORS) requests.
     async searchSymbols(type, query) {
@@ -86,6 +91,10 @@ const mockApi = {
     },
     async deleteTrade(id) {
         this.save(this.load().filter((t) => t.id !== id));
+    },
+    async getPortfolio() {
+        // PnL needs the C++ logic and live prices - only the server has those.
+        throw new Error("Portfolio view needs the dev server (scripts/dev_server.ps1).");
     },
     async searchSymbols(type, query) {
         if (type === "CRYPTO") {
@@ -291,7 +300,7 @@ async function onSubmit(event) {
         showError(null);
         form.qty.value = "";
         form.price.value = "";
-        await renderTrades();
+        await refreshAll();
     } catch (e) {
         showError(e.message);
     }
@@ -342,7 +351,7 @@ async function renderTrades() {
             if (!confirm(`Delete ${t.side} ${t.symbol} from ${t.date}?`)) return;
             try {
                 await api.deleteTrade(t.id);
-                await renderTrades();
+                await refreshAll();
             } catch (e) {
                 showError(e.message);
             }
@@ -351,6 +360,148 @@ async function renderTrades() {
         li.append(info, del);
         list.appendChild(li);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Portfolio view (GET /api/portfolio)
+// ---------------------------------------------------------------------------
+//
+// Response (computed by the C++ code):
+//   { ok, usdPerEur,
+//     totals: { investedEur, valueEur, realisedPnlEur, unrealisedPnlEur },
+//     positions: [ { id, symbol, name, assetType, currency, open, hasPrice,
+//                    quantity, avgBuyPrice, currentPrice, unrealisedPnl, realisedPnl,
+//                    investedEur, valueEur, unrealisedPnlEur, realisedPnlEur }, ... ] }
+// Gold: quantity in grams, prices per troy ounce.
+
+function formatMoney(amount, currency) {
+    return amount.toLocaleString("en-US", { style: "currency", currency });
+}
+
+// "+€12.34" / "-€12.34", with a color class.
+function formatPnl(amount, currency) {
+    const sign = amount > 0.005 ? "+" : amount < -0.005 ? "-" : "";
+    return sign + formatMoney(Math.abs(amount), currency);
+}
+
+function pnlClass(amount) {
+    return amount > 0.005 ? "positive" : amount < -0.005 ? "negative" : "";
+}
+
+function formatPercent(part, whole) {
+    if (!(whole > 0)) return "";
+    const pct = (part / whole) * 100;
+    return ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
+}
+
+function setPnl(el, amount, base) {
+    el.textContent = formatPnl(amount, "EUR") + formatPercent(amount, base);
+    el.className = "value " + pnlClass(amount);
+}
+
+// Builds a "left ... right" line; right side may carry a PnL color.
+function line(left, right = "", rightClass = "") {
+    const div = document.createElement("div");
+    div.className = "line";
+    div.innerHTML = "<span></span><span></span>";
+    div.children[0].textContent = left;
+    div.children[1].textContent = right;
+    div.children[1].className = rightClass;
+    return div;
+}
+
+function renderPosition(p) {
+    const li = document.createElement("li");
+    const isGold = p.assetType === "GOLD";
+    const unit = isGold ? "/oz" : "";
+    const qty = `${formatNumber(p.quantity)}${isGold ? " g" : ""}`;
+
+    if (!p.open) {
+        // Closed: only the realised result matters.
+        li.append(
+            line(`${p.symbol}  ${p.name || ""}`),
+            line("Realised PnL", formatPnl(p.realisedPnlEur, "EUR"), pnlClass(p.realisedPnlEur)));
+        return li;
+    }
+
+    const head = line(`${p.symbol}  ${p.name || ""}`, formatMoney(p.valueEur, "EUR"));
+    head.children[0].style.fontWeight = "600";
+    head.children[1].style.fontWeight = "600";
+
+    const price = p.hasPrice ? formatMoney(p.currentPrice, p.currency) + unit : "n/a";
+    const details = line(
+        `${qty} · avg ${formatMoney(p.avgBuyPrice, p.currency)}${unit} → ${price}`,
+        formatPnl(p.unrealisedPnlEur, "EUR") + formatPercent(p.unrealisedPnlEur, p.investedEur),
+        pnlClass(p.unrealisedPnlEur));
+    details.children[0].className = "muted";
+
+    li.append(head, details);
+
+    // USD positions: also show the PnL in USD (without the FX effect).
+    if (p.currency !== "EUR" && p.hasPrice) {
+        const usd = line("", `${formatPnl(p.unrealisedPnl, p.currency)} in ${p.currency}`);
+        usd.children[1].className = "muted";
+        li.append(usd);
+    }
+    if (Math.abs(p.realisedPnlEur) > 0.005) {
+        const r = line("Realised", formatPnl(p.realisedPnlEur, "EUR"), pnlClass(p.realisedPnlEur));
+        r.children[0].className = "muted";
+        li.append(r);
+    }
+    if (!p.hasPrice) {
+        const w = line("Price unavailable - valued at cost");
+        w.children[0].className = "warn";
+        li.append(w);
+    }
+    return li;
+}
+
+async function renderPortfolio() {
+    const status = document.getElementById("portfolio-status");
+    const totalsEl = document.getElementById("totals");
+    const openList = document.getElementById("positions");
+    const closedList = document.getElementById("closed-positions");
+    const closedSection = document.getElementById("closed-section");
+
+    status.textContent = "Loading prices...";
+    let data;
+    try {
+        data = await api.getPortfolio();
+        if (!data.ok) throw new Error(data.error);
+    } catch (e) {
+        status.textContent = e.message;
+        totalsEl.hidden = true;
+        openList.innerHTML = "";
+        closedSection.hidden = true;
+        return;
+    }
+
+    const t = data.totals;
+    document.getElementById("total-value").textContent = formatMoney(t.valueEur, "EUR");
+    document.getElementById("total-invested").textContent = formatMoney(t.investedEur, "EUR");
+    setPnl(document.getElementById("total-unrealised"), t.unrealisedPnlEur, t.investedEur);
+    setPnl(document.getElementById("total-realised"), t.realisedPnlEur, 0);
+    totalsEl.hidden = data.positions.length === 0;
+
+    // Biggest positions first.
+    const open = data.positions.filter((p) => p.open).sort((a, b) => b.valueEur - a.valueEur);
+    const closed = data.positions.filter((p) => !p.open);
+
+    openList.innerHTML = "";
+    open.forEach((p) => openList.appendChild(renderPosition(p)));
+    closedList.innerHTML = "";
+    closed.forEach((p) => closedList.appendChild(renderPosition(p)));
+    closedSection.hidden = closed.length === 0;
+
+    const time = new Date().toLocaleTimeString();
+    status.textContent = data.positions.length === 0
+        ? "No positions yet - add a trade below."
+        : `EUR/USD ${data.usdPerEur.toFixed(4)} · updated ${time}`;
+}
+
+// Trades changed -> both lists need to be redrawn.
+async function refreshAll() {
+    await Promise.all([renderTrades(), renderPortfolio()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -365,4 +516,5 @@ symbolEl.addEventListener("input", onSymbolInput);
 symbolEl.addEventListener("blur", hideSuggestions);
 form.addEventListener("submit", onSubmit);
 onAssetTypeChange();
-renderTrades();
+document.getElementById("refresh").addEventListener("click", renderPortfolio);
+refreshAll();

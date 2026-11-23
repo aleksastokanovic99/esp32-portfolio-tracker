@@ -20,7 +20,8 @@ fi
 # even when the MSYS2 DLLs are not on the Windows PATH.
 g++ -std=c++17 -Wall -Wextra -O2 -static \
     -Ilib/portfolio -Ilib/storage -I"$DEPS" \
-    lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/storage/TradeJson.cpp \
+    lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/portfolio/Valuation.cpp \
+    lib/storage/TradeJson.cpp \
     tools/portfolio_cli/main.cpp -o build/portfolio_cli
 
 echo "Built build/portfolio_cli"

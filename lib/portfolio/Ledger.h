@@ -18,6 +18,7 @@ struct Trade {
     Side side = Side::BUY;
     AssetType assetType = AssetType::STOCK;
     std::string symbol;    // for display, e.g. "BTC"
+    std::string name;      // for display, e.g. "Bitcoin" (optional)
     std::string priceId;   // unique id used for prices, e.g. "bitcoin"; also the position id
     double qty = 0.0;      // GOLD: grams
     double price = 0.0;    // GOLD: per troy ounce

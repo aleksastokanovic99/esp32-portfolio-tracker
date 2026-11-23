@@ -128,6 +128,48 @@ button {
 
 .hint.ok { color: var(--green); }
 
+/* ---- Portfolio ---- */
+.card-header { display: flex; align-items: center; justify-content: space-between; }
+.card-header h2 { margin: 0; }
+button.small {
+    width: auto;
+    margin: 0;
+    padding: 6px 12px;
+    font-size: 0.8rem;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+}
+
+.totals {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+    margin: 12px 0;
+}
+.total { display: flex; flex-direction: column; }
+.total.main { grid-column: 1 / -1; }          /* full width row */
+.total .label { color: var(--muted); font-size: 0.75rem; }
+.total .value { font-size: 1rem; font-weight: 600; }
+.total.main .value { font-size: 1.6rem; }
+
+.positive { color: var(--green); }
+.negative { color: var(--red); }
+
+.positions { list-style: none; margin: 0; padding: 0; }
+.positions li { padding: 10px 0; border-top: 1px solid var(--border); }
+.positions .line {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.85rem;
+}
+.positions .line + .line { margin-top: 2px; }
+.positions .muted { font-size: 0.8rem; }
+.positions .warn { color: var(--accent); font-size: 0.75rem; }
+
+details summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 10px 0; }
+
 .trade-list { list-style: none; margin: 0; padding: 0; }
 .trade-list li {
     display: flex;
