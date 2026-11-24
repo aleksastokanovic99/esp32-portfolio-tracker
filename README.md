@@ -31,6 +31,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 - [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
 - [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
   - [x] trade ledger: portfolio is rebuilt by replaying trades in date order
+  - [x] FIFO cost method: a sale consumes the oldest bought lots first
   - [x] EUR cost basis using the historical EUR/USD rate on each trade date
   - [x] fetch the historical rate from Frankfurter when a trade is added
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone

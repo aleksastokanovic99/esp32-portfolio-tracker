@@ -1,20 +1,24 @@
 // Portfolio core logic - pure C++, no Arduino dependencies.
 // Compiles both on PC (for testing) and on ESP32.
 //
-// PnL is calculated using the AVERAGE COST method:
-//   - BUY  : new avg = (old_qty * old_avg + qty * price) / (old_qty + qty)
-//   - SELL : realised PnL += (sell_price - avg) * qty, avg stays the same
-//   - unrealised PnL = (current_price - avg) * qty
+// PnL is calculated using the FIFO (first in, first out) method:
+//   - BUY  : adds a new "lot" (qty + price) to the end of the list
+//   - SELL : consumes lots from the FRONT (oldest first); a lot can be
+//            consumed partially. For each consumed part:
+//              realised PnL += (sell_price - lot_price) * consumed_qty
+//   - avg buy price  = weighted average of the REMAINING lots (display only)
+//   - invested       = cost of the remaining lots
+//   - unrealised PnL = market value - invested
 //
 // Currencies:
 //   Each position lives in its own currency (the one it was traded in), and
-//   ALSO tracks its cost basis in EUR, converted at the EUR/USD rate on the
-//   date of each trade (historical rate). This way EUR totals include the
+//   ALSO tracks every lot's cost in EUR, converted at the EUR/USD rate on the
+//   lot's purchase date (historical rate). This way EUR totals include the
 //   gains/losses caused by exchange rate movements:
-//     invested (EUR)   = qty * avg buy price in EUR (historical rates)
+//     invested (EUR)   = sum of the remaining lots' EUR cost
 //     value (EUR)      = qty * current price, converted at TODAY's rate
 //     unrealised (EUR) = value (EUR) - invested (EUR)
-//     realised (EUR)   = each sale's proceeds at that day's rate - EUR cost
+//     realised (EUR)   = sale proceeds at the sale day's rate - consumed lots' EUR cost
 
 #pragma once
 
@@ -22,6 +26,13 @@
 #include <vector>
 
 enum class Currency { USD, EUR };
+
+// One purchase that is (partly) still held.
+struct Lot {
+    double qty;       // remaining quantity of this purchase
+    double price;     // buy price in the position's currency
+    double priceEur;  // buy price in EUR, at the rate of the purchase date
+};
 
 // A single holding, identified by a unique id (e.g. "AAPL", "bitcoin", "XAU").
 class Position {
@@ -39,8 +50,11 @@ public:
 
     const std::string& id() const { return id_; }
     Currency currency() const { return currency_; }
-    double quantity() const { return quantity_; }
+    double quantity() const;
     double currentPrice() const { return currentPrice_; }
+
+    // Remaining lots, oldest first.
+    const std::vector<Lot>& lots() const { return lots_; }
 
     // False until a current price is set (e.g. the price API failed).
     // Without a price the position is valued at its cost basis, so it
@@ -48,16 +62,16 @@ public:
     bool hasCurrentPrice() const { return currentPrice_ > 0.0; }
 
     // In the position's own currency:
-    double avgBuyPrice() const { return avgBuyPrice_; }
+    double avgBuyPrice() const;    // weighted average of the remaining lots
     double realisedPnl() const { return realisedPnl_; }
-    double invested() const;       // cost basis of what we still hold: qty * avg
+    double invested() const;       // cost of the remaining lots
     double marketValue() const;    // qty * current price (cost basis if no price)
     double unrealisedPnl() const;  // marketValue - invested
 
-    // In EUR, using historical rates from the trade dates:
-    double avgBuyPriceEur() const { return avgBuyPriceEur_; }
+    // In EUR, using historical rates from the purchase dates:
+    double avgBuyPriceEur() const;
     double realisedPnlEur() const { return realisedPnlEur_; }
-    double investedEur() const;    // qty * avg in EUR
+    double investedEur() const;    // EUR cost of the remaining lots
 
 private:
     // Converts a price in the position's currency to EUR at the given rate.
@@ -66,9 +80,7 @@ private:
 
     std::string id_;
     Currency currency_;
-    double quantity_ = 0.0;
-    double avgBuyPrice_ = 0.0;
-    double avgBuyPriceEur_ = 0.0;
+    std::vector<Lot> lots_;  // oldest first
     double currentPrice_ = 0.0;
     double realisedPnl_ = 0.0;
     double realisedPnlEur_ = 0.0;

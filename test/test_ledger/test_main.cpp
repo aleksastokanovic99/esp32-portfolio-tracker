@@ -45,6 +45,29 @@ static void test_replay_uses_date_order() {
     EXPECT_NEAR(pf.find("META")->realisedPnl(), 100);
 }
 
+// FIFO "oldest" means oldest by trade DATE (then by id on the same day),
+// not the order in which trades were typed in.
+static void test_fifo_follows_trade_date() {
+    std::printf("test_fifo_follows_trade_date\n");
+    std::vector<Trade> trades = {
+        makeTrade(1, Side::BUY,  "META", 1, 300, "2026-02-01"),
+        makeTrade(2, Side::BUY,  "META", 1, 100, "2026-01-01"),  // entered later, bought earlier
+        makeTrade(3, Side::SELL, "META", 1, 400, "2026-03-01"),
+        makeTrade(4, Side::BUY,  "META", 1, 200, "2026-04-01"),  // same day: #4 before #5
+        makeTrade(5, Side::BUY,  "META", 1, 250, "2026-04-01"),
+        makeTrade(6, Side::SELL, "META", 2, 400, "2026-05-01"),
+    };
+    Portfolio pf;
+    std::string error;
+    EXPECT_TRUE(buildPortfolio(trades, pf, error));
+    const Position* meta = pf.find("META");
+    // #3 sells the 100 lot (#2): +300. #6 sells the 300 lot (#1) and the
+    // 200 lot (#4): +100 + 200. Only the 250 lot (#5) is left.
+    EXPECT_NEAR(meta->realisedPnl(), 300 + 100 + 200);
+    EXPECT_NEAR(meta->quantity(), 1);
+    EXPECT_NEAR(meta->avgBuyPrice(), 250);
+}
+
 static void test_gold_price_per_ounce() {
     std::printf("test_gold_price_per_ounce\n");
     // 10 g bought at 3110.34768 USD/oz = exactly 100 USD/g -> 1000 USD.
@@ -136,6 +159,7 @@ static void test_add_backdated_sell_is_rejected() {
 
 int main() {
     test_replay_uses_date_order();
+    test_fifo_follows_trade_date();
     test_gold_price_per_ounce();
     test_selling_too_much_fails_with_message();
     test_missing_fx_rate_fails();

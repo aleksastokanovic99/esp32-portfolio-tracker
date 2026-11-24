@@ -21,42 +21,66 @@ bool Position::buy(double qty, double price, double usdPerEur) {
     if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0) {
         return false;
     }
-    // Same weighted-average formula, once in our currency and once in EUR.
-    double newQty = quantity_ + qty;
-    avgBuyPrice_ = (quantity_ * avgBuyPrice_ + qty * price) / newQty;
-    avgBuyPriceEur_ = (quantity_ * avgBuyPriceEur_ + qty * priceEur) / newQty;
-    quantity_ = newQty;
+    // Every buy is its own lot, kept in purchase order.
+    lots_.push_back(Lot{qty, price, priceEur});
     return true;
 }
 
 bool Position::sell(double qty, double price, double usdPerEur) {
     double priceEur = priceInEur(price, usdPerEur);
-    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0 || qty > quantity_ + kQtyEpsilon) {
+    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0 || qty > quantity() + kQtyEpsilon) {
         return false;
     }
-    realisedPnl_ += (price - avgBuyPrice_) * qty;
-    realisedPnlEur_ += (priceEur - avgBuyPriceEur_) * qty;
-    quantity_ -= qty;
 
-    if (quantity_ < kQtyEpsilon) {
-        // Position fully closed - reset so the next buy starts fresh.
-        quantity_ = 0.0;
-        avgBuyPrice_ = 0.0;
-        avgBuyPriceEur_ = 0.0;
+    // FIFO: take from the oldest lot first, moving to the next one when it
+    // runs out. The last lot touched may be consumed only partially.
+    double remaining = qty;
+    size_t used = 0;  // number of lots fully consumed (removed below)
+    while (remaining > kQtyEpsilon && used < lots_.size()) {
+        Lot& lot = lots_[used];
+        double take = remaining < lot.qty ? remaining : lot.qty;
+        realisedPnl_ += (price - lot.price) * take;
+        realisedPnlEur_ += (priceEur - lot.priceEur) * take;
+        lot.qty -= take;
+        remaining -= take;
+        if (lot.qty < kQtyEpsilon) {
+            ++used;  // lot is empty (or only a rounding leftover)
+        }
     }
+    lots_.erase(lots_.begin(), lots_.begin() + used);
     return true;
 }
 
+double Position::quantity() const {
+    double sum = 0.0;
+    for (const Lot& lot : lots_) sum += lot.qty;
+    return sum;
+}
+
 double Position::invested() const {
-    return quantity_ * avgBuyPrice_;
+    double sum = 0.0;
+    for (const Lot& lot : lots_) sum += lot.qty * lot.price;
+    return sum;
 }
 
 double Position::investedEur() const {
-    return quantity_ * avgBuyPriceEur_;
+    double sum = 0.0;
+    for (const Lot& lot : lots_) sum += lot.qty * lot.priceEur;
+    return sum;
+}
+
+double Position::avgBuyPrice() const {
+    double qty = quantity();
+    return qty > 0.0 ? invested() / qty : 0.0;
+}
+
+double Position::avgBuyPriceEur() const {
+    double qty = quantity();
+    return qty > 0.0 ? investedEur() / qty : 0.0;
 }
 
 double Position::marketValue() const {
-    return hasCurrentPrice() ? quantity_ * currentPrice_ : invested();
+    return hasCurrentPrice() ? quantity() * currentPrice_ : invested();
 }
 
 double Position::unrealisedPnl() const {

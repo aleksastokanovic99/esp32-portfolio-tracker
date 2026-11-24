@@ -9,28 +9,65 @@
 // Rate 1.25 USD per EUR keeps the math easy: USD / 1.25 = EUR.
 static const double kRate = 1.25;
 
-// The example from our discussion:
 // buy 1 @ 50k, buy 1 @ 70k, sell 1 @ 80k, current price 75k.
-static void test_average_cost_example() {
-    std::printf("test_average_cost_example\n");
+// FIFO: the sale consumes the OLDEST lot (the one bought at 50k).
+static void test_fifo_basic_example() {
+    std::printf("test_fifo_basic_example\n");
     Position btc("bitcoin", Currency::USD);
     btc.buy(1, 50000, kRate);
     btc.buy(1, 70000, kRate);
     EXPECT_NEAR(btc.avgBuyPrice(), 60000);
     EXPECT_NEAR(btc.avgBuyPriceEur(), 48000);
     EXPECT_NEAR(btc.quantity(), 2);
+    EXPECT_TRUE(btc.lots().size() == 2);
 
     btc.sell(1, 80000, kRate);
-    EXPECT_NEAR(btc.realisedPnl(), 20000);
-    EXPECT_NEAR(btc.realisedPnlEur(), 16000);
-    EXPECT_NEAR(btc.avgBuyPrice(), 60000);  // selling doesn't change avg
+    EXPECT_NEAR(btc.realisedPnl(), 30000);     // 80k - 50k (oldest lot)
+    EXPECT_NEAR(btc.realisedPnlEur(), 24000);
+    EXPECT_NEAR(btc.avgBuyPrice(), 70000);     // only the 70k lot is left
     EXPECT_NEAR(btc.quantity(), 1);
+    EXPECT_TRUE(btc.lots().size() == 1);
 
     btc.setCurrentPrice(75000);
-    EXPECT_NEAR(btc.invested(), 60000);
-    EXPECT_NEAR(btc.investedEur(), 48000);
+    EXPECT_NEAR(btc.invested(), 70000);
+    EXPECT_NEAR(btc.investedEur(), 56000);
     EXPECT_NEAR(btc.marketValue(), 75000);
-    EXPECT_NEAR(btc.unrealisedPnl(), 15000);
+    EXPECT_NEAR(btc.unrealisedPnl(), 5000);
+}
+
+// One sale that eats a whole lot and part of the next one, with every lot
+// bought at a different EUR/USD rate.
+static void test_fifo_sell_across_lots() {
+    std::printf("test_fifo_sell_across_lots\n");
+    Position meta("META", Currency::USD);
+    meta.buy(2, 100, 1.25);   // lot A: 100 USD =  80 EUR
+    meta.buy(3, 200, 1.00);   // lot B: 200 USD = 200 EUR
+    meta.buy(1, 300, 1.50);   // lot C: 300 USD = 200 EUR
+
+    meta.sell(4, 250, 1.25);  // 250 USD = 200 EUR: all of A + 2 of B
+    EXPECT_NEAR(meta.realisedPnl(), (250 - 100) * 2 + (250 - 200) * 2);  // 400
+    EXPECT_NEAR(meta.realisedPnlEur(), (200 - 80) * 2 + (200 - 200) * 2);  // 240
+
+    // Left: 1 of B and all of C.
+    EXPECT_TRUE(meta.lots().size() == 2);
+    EXPECT_NEAR(meta.lots()[0].qty, 1);
+    EXPECT_NEAR(meta.lots()[0].price, 200);
+    EXPECT_NEAR(meta.quantity(), 2);
+    EXPECT_NEAR(meta.invested(), 500);
+    EXPECT_NEAR(meta.avgBuyPrice(), 250);
+    EXPECT_NEAR(meta.investedEur(), 400);
+    EXPECT_NEAR(meta.avgBuyPriceEur(), 200);
+}
+
+// Without a price, value = cost, so unrealised PnL is 0.
+static void test_no_price_valued_at_cost() {
+    std::printf("test_no_price_valued_at_cost\n");
+    Position aapl("AAPL", Currency::USD);
+    aapl.buy(2, 100, kRate);
+    aapl.buy(1, 160, kRate);
+    EXPECT_TRUE(!aapl.hasCurrentPrice());
+    EXPECT_NEAR(aapl.marketValue(), 360);
+    EXPECT_NEAR(aapl.unrealisedPnl(), 0);
 }
 
 static void test_sell_everything_resets_position() {
@@ -42,10 +79,11 @@ static void test_sell_everything_resets_position() {
     EXPECT_NEAR(etf.quantity(), 0);
     EXPECT_NEAR(etf.avgBuyPrice(), 0);
     EXPECT_NEAR(etf.avgBuyPriceEur(), 0);
+    EXPECT_TRUE(etf.lots().empty());  // rounding leftovers are dropped
     EXPECT_NEAR(etf.realisedPnl(), 0.1 * 100 + 0.2 * -100);  // 10 - 20 = -10
     EXPECT_NEAR(etf.realisedPnlEur(), -10);
 
-    etf.buy(1, 2500, 0);  // new buy starts from a clean average
+    etf.buy(1, 2500, 0);  // new buy starts a fresh lot list
     EXPECT_NEAR(etf.avgBuyPrice(), 2500);
 }
 
@@ -77,7 +115,7 @@ static void test_portfolio_totals_in_eur() {
     Portfolio pf;
     pf.buy("bitcoin", Currency::USD, 1, 50000, kRate);
     pf.buy("bitcoin", Currency::USD, 1, 70000, kRate);
-    pf.sell("bitcoin", 1, 80000, kRate);            // realised +20000 USD, holds 1 @ 60000
+    pf.sell("bitcoin", 1, 80000, kRate);            // FIFO: realised +30000 USD, holds 1 @ 70000
     pf.buy("VWCE.DE", Currency::EUR, 10, 150, 0);   // holds 10 @ 150
     pf.sell("VWCE.DE", 4, 140, 0);                  // realised -40 EUR, holds 6 @ 150 = 900
 
@@ -88,10 +126,10 @@ static void test_portfolio_totals_in_eur() {
     EXPECT_TRUE(!pf.setEurUsdRate(0));
     EXPECT_TRUE(pf.setEurUsdRate(kRate));
 
-    EXPECT_NEAR(pf.totalInvestedEur(), 60000 / kRate + 900);        // 48000 + 900
+    EXPECT_NEAR(pf.totalInvestedEur(), 70000 / kRate + 900);        // 56000 + 900
     EXPECT_NEAR(pf.totalValueEur(), 75000 / kRate + 1200);          // 60000 + 1200
-    EXPECT_NEAR(pf.totalRealisedPnlEur(), 20000 / kRate - 40);      // 16000 - 40
-    EXPECT_NEAR(pf.totalUnrealisedPnlEur(), 15000 / kRate + 300);   // 12000 + 300
+    EXPECT_NEAR(pf.totalRealisedPnlEur(), 30000 / kRate - 40);      // 24000 - 40
+    EXPECT_NEAR(pf.totalUnrealisedPnlEur(), 5000 / kRate + 300);    // 4000 + 300
 }
 
 // The META example from our discussion: the dollar gets stronger between
@@ -130,7 +168,9 @@ static void test_troy_ounce_conversion() {
 }
 
 int main() {
-    test_average_cost_example();
+    test_fifo_basic_example();
+    test_fifo_sell_across_lots();
+    test_no_price_valued_at_cost();
     test_sell_everything_resets_position();
     test_invalid_trades_are_rejected();
     test_currency_mismatch_is_rejected();
