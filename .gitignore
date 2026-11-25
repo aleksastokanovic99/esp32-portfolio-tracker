@@ -20,3 +20,6 @@ Thumbs.db
 
 # Personal background images (likenesses of real people - keep them local)
 web/img/face-*
+
+# Trades copied to the board's file system (data/ -> LittleFS) - private
+data/trades.json

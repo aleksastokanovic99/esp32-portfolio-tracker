@@ -7,6 +7,8 @@
 //   lib/prices      - extracts prices from API responses (unit-tested on the PC)
 //   lib/market      - exchange trading hours (unit-tested on the PC)
 //   lib/format      - number formatting (unit-tested on the PC)
+//   TradeStore      - trades in the flash file system (LittleFS)
+//   lib/portfolio   - portfolio logic: FIFO, PnL, EUR (unit-tested on the PC)
 //   Screen          - draws on the display
 //
 // loop() never waits with delay(): it runs thousands of times per second and
@@ -22,11 +24,13 @@
 #include <vector>
 
 #include "HttpFetch.h"
+#include "Ledger.h"
 #include "MarketHours.h"
 #include "NumberFormat.h"
 #include "PriceParsers.h"
 #include "Screen.h"
 #include "TimeSync.h"
+#include "TradeStore.h"
 #include "WifiConnection.h"
 #include "secrets.h"
 
@@ -159,8 +163,45 @@ static void setMessage(const String& text, screen::Message kind) {
     }
 }
 
-// Shows the first failing feed, or clears the line when all are fine.
+// ---------------------------------------------------------------------------
+// Trades and portfolio
+// ---------------------------------------------------------------------------
+
+static std::vector<Trade> trades;
+static String tradesError;  // "" = trades loaded fine
+
+// Loads /trades.json from flash and rebuilds the portfolio from it, using the
+// same lib/portfolio code as the PC tests and portfolio_cli.
+static void loadTrades() {
+    if (!tradestore::begin(tradesError) || !tradestore::load(trades, tradesError)) {
+        Serial.println("Trades: " + tradesError);
+        return;
+    }
+    Serial.printf("Trades: %u loaded from flash\n", (unsigned)trades.size());
+
+    Portfolio portfolio;
+    std::string error;
+    if (!buildPortfolio(trades, portfolio, error)) {
+        tradesError = String("trades: ") + error.c_str();
+        Serial.println(tradesError);
+        return;
+    }
+    // Step 3 check: positions without prices (prices come in step 4).
+    for (const Position& p : portfolio.positions()) {
+        Serial.printf("  %-10s qty %s  invested %s EUR  realised %s EUR\n", p.id().c_str(),
+                      formatNumber(p.quantity(), 4).c_str(),
+                      formatNumber(p.investedEur(), 2).c_str(),
+                      formatSigned(p.realisedPnlEur(), 2).c_str());
+    }
+}
+
+// Shows the most important problem (trades first, then the first failing
+// feed), or clears the line when everything is fine.
 static void showFeedErrors() {
+    if (!tradesError.isEmpty()) {
+        setMessage(tradesError, screen::Message::ERROR);
+        return;
+    }
     for (const Feed& f : feeds) {
         if (f.attempted && !f.lastOk) {
             setMessage(String(f.name) + ": " + f.error, screen::Message::ERROR);
@@ -214,7 +255,12 @@ void setup() {
     Serial.println("Portfolio Tracker - boot");
 
     screen::begin();
-    setMessage("Connecting to WiFi...", screen::Message::INFO);
+    loadTrades();
+    if (!tradesError.isEmpty()) {
+        setMessage(tradesError, screen::Message::ERROR);
+    } else {
+        setMessage("Connecting to WiFi...", screen::Message::INFO);
+    }
     wifi::begin();
     timesync::begin();
 }
