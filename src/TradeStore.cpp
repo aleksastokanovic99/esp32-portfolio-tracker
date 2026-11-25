@@ -1,12 +1,19 @@
 #include "TradeStore.h"
 
 #include <LittleFS.h>
+#include <esp_partition.h>
 
+#include <cstring>
 #include <string>
 
 #include "TradeJson.h"
 
 namespace tradestore {
+
+// The data partition in partitions.csv (named "spiffs" for historical
+// reasons - it holds LittleFS) and the LittleFS block size on the ESP32.
+static const char* kPartitionLabel = "spiffs";
+static const size_t kBlockSize = 4096;
 
 static const char* kTradesPath = "/trades.json";
 static const char* kTradesTemp = "/trades.tmp";
@@ -68,6 +75,28 @@ static bool writeSafely(const char* path, const char* tempPath, const std::strin
     return true;
 }
 
+// Has a LittleFS ever been created on the data partition? Every LittleFS
+// starts with a superblock in block 0 or 1 that contains the word "littlefs".
+// A new board (or one with leftovers of another firmware) doesn't have it.
+static bool hasLittleFsSignature() {
+    const esp_partition_t* partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, kPartitionLabel);
+    if (partition == nullptr) return true;  // can't check -> play safe, don't format
+
+    static const char kMagic[] = "littlefs";
+    const size_t magicLength = sizeof(kMagic) - 1;
+    static uint8_t block[kBlockSize];  // static: 4 KB is too much for the 8 KB loop stack
+    for (size_t b = 0; b < 2; b++) {  // the superblock is a pair: blocks 0 and 1
+        if (esp_partition_read(partition, b * kBlockSize, block, kBlockSize) != ESP_OK) {
+            return true;  // can't check -> play safe
+        }
+        for (size_t i = 0; i + magicLength <= kBlockSize; i++) {
+            if (std::memcmp(block + i, kMagic, magicLength) == 0) return true;
+        }
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------------------
 // Public
 // ---------------------------------------------------------------------------
@@ -76,8 +105,19 @@ bool begin(String& error) {
     // false = do NOT format automatically when mounting fails: formatting
     // would silently erase all trades if the file system was only damaged.
     if (!LittleFS.begin(false)) {
-        error = "no file system - run Upload Filesystem Image";
-        return false;
+        if (hasLittleFsSignature()) {
+            // Our file system is there but unreadable: keep it, the trades
+            // may still be recoverable. See README "Troubleshooting".
+            error = "file system damaged - see README";
+            return false;
+        }
+        // Never formatted (new board, or leftovers of the factory demo):
+        // there is nothing of ours to lose, so create an empty file system.
+        Serial.println("No file system yet - formatting (first start)");
+        if (!LittleFS.format() || !LittleFS.begin(false)) {
+            error = "can't create the file system";
+            return false;
+        }
     }
     recover(kTradesPath, kTradesTemp);
     recover(kSettingsPath, kSettingsTemp);

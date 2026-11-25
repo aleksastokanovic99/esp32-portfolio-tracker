@@ -14,8 +14,9 @@
 
 namespace tradestore {
 
-// Mounts the file system. Returns false (and describes why) if it can't -
-// e.g. no file system image has been uploaded yet.
+// Mounts the file system. On a new board (never formatted) it creates an
+// empty one; a damaged one is left alone. Returns false (and describes why)
+// if it can't mount.
 bool begin(String& error);
 
 // Reads and parses /trades.json. A missing file means "no trades yet".
