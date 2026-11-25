@@ -33,7 +33,11 @@ bool httpsGet(const char* url, String& body, String& error,
         // The TLS layer knows more, e.g. why a certificate was rejected.
         char tlsError[100];
         if (client.lastError(tlsError, sizeof(tlsError)) != 0) {
-            Serial.printf("TLS error for %s: %s\n", url, tlsError);
+            // Log the URL without its query string - it may contain an API key.
+            String shownUrl(url);
+            int query = shownUrl.indexOf('?');
+            if (query >= 0) shownUrl = shownUrl.substring(0, query);
+            Serial.printf("TLS error for %s: %s\n", shownUrl.c_str(), tlsError);
         }
     } else {
         error = "HTTP " + String(status);

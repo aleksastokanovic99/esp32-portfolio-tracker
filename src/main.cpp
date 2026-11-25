@@ -1,9 +1,12 @@
-// Iteration 1: WiFi + live BTC price (CoinGecko).
+// Portfolio Tracker firmware.
 //
 // main.cpp only wires the modules together and schedules the work:
 //   WifiConnection  - joins the home network
+//   TimeSync        - current UTC time (NTP)
 //   HttpFetch       - downloads JSON over HTTPS
-//   PriceParsers    - extracts the price (lib/prices, unit-tested on the PC)
+//   lib/prices      - extracts prices from API responses (unit-tested on the PC)
+//   lib/market      - exchange trading hours (unit-tested on the PC)
+//   lib/format      - number formatting (unit-tested on the PC)
 //   Screen          - draws on the display
 //
 // loop() never waits with delay(): it runs thousands of times per second and
@@ -14,88 +17,196 @@
 
 #include <cstring>
 #include <ctime>
+#include <map>
+#include <string>
+#include <vector>
 
 #include "HttpFetch.h"
 #include "MarketHours.h"
+#include "NumberFormat.h"
 #include "PriceParsers.h"
 #include "Screen.h"
 #include "TimeSync.h"
 #include "WifiConnection.h"
 #include "secrets.h"
 
-static const char* kBtcUrl =
-    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=eur,usd";
+// ---------------------------------------------------------------------------
+// Price feeds: one per market row. Each knows how to fetch its price and
+// how often. The scheduler in loop() runs at most ONE fetch per pass, because
+// a single HTTPS request takes 0.5-2 s on the ESP32.
+// ---------------------------------------------------------------------------
 
-static const uint32_t kRefreshMs = 60 * 1000;      // normal refresh
-static const uint32_t kRetryMs = 15 * 1000;        // after a failed fetch
-static const uint32_t kStatusTickMs = 1000;        // "updated Xs ago" counter
+struct Feed {
+    const char* name;
+    screen::MarketRow row;
+    uint32_t refreshMs;     // after a successful fetch
+    uint32_t retryMs;       // after a failed fetch
+    bool usMarketHours;     // refresh only while the US market is open
+    bool (*fetch)(String& valueText, String& error);
+
+    // State
+    bool attempted = false;
+    bool lastOk = false;
+    uint32_t lastAttemptAt = 0;        // millis()
+    bool lastAttemptWhileOpen = false; // was the US market open at the last attempt?
+    String error;
+};
+
+// Template values from secrets.example.h mean "not configured".
+static bool isConfigured(const char* secret) {
+    return std::strncmp(secret, "your-", 5) != 0;
+}
+
+// Logs the start of a response we couldn't parse (API error messages are in
+// there) and returns a short error for the screen.
+static String unexpectedResponse(const String& body) {
+    Serial.println("  unexpected response: " + body.substring(0, 200));
+    return "unexpected response";
+}
+
+static String usd(double value, int decimals) {
+    return String("$") + formatNumber(value, decimals).c_str();
+}
+
+static bool fetchBtc(String& text, String& error) {
+    static const char* kUrl =
+        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd";
+    bool hasKey = isConfigured(COINGECKO_API_KEY);
+    String body;
+    if (!httpsGet(kUrl, body, error, hasKey ? "x-cg-demo-api-key" : nullptr,
+                  hasKey ? COINGECKO_API_KEY : nullptr)) {
+        return false;
+    }
+    double price = 0.0;
+    if (!parseCoinGeckoPrice(body.c_str(), "bitcoin", "usd", price)) {
+        error = unexpectedResponse(body);
+        return false;
+    }
+    text = usd(price, 0);
+    return true;
+}
+
+static bool fetchGold(String& text, String& error) {
+    String body;
+    if (!httpsGet("https://api.gold-api.com/price/XAU", body, error)) {
+        return false;
+    }
+    double pricePerOunce = 0.0;
+    if (!parseGoldApiPrice(body.c_str(), pricePerOunce)) {
+        error = unexpectedResponse(body);
+        return false;
+    }
+    text = usd(pricePerOunce, 2);
+    return true;
+}
+
+static bool fetchSpy(String& text, String& error) {
+    if (!isConfigured(TWELVE_DATA_API_KEY)) {
+        error = "no Twelve Data key in secrets.h";
+        return false;
+    }
+    String url = String("https://api.twelvedata.com/price?symbol=SPY&apikey=") +
+                 TWELVE_DATA_API_KEY;
+    String body;
+    if (!httpsGet(url.c_str(), body, error)) {
+        return false;
+    }
+    std::map<std::string, double> prices;
+    if (parseTwelveDataPrices(body.c_str(), {"SPY"}, prices) != 1) {
+        error = unexpectedResponse(body);  // e.g. {"code":429,"message":"...credits..."}
+        return false;
+    }
+    text = usd(prices["SPY"], 2);
+    return true;
+}
+
+static Feed feeds[] = {
+    // name    row                       refresh         retry      US hours  fetch
+    {"BTC",  screen::MarketRow::BTC,  60 * 1000,      30 * 1000, false,    fetchBtc},
+    {"GOLD", screen::MarketRow::GOLD, 5 * 60 * 1000,  60 * 1000, false,    fetchGold},
+    // Twelve Data costs credits (800/day): refresh only while the market is open.
+    {"SPY",  screen::MarketRow::SPY,  5 * 60 * 1000,  60 * 1000, true,     fetchSpy},
+};
+
+static bool usMarketOpenNow() {
+    return timesync::isSynced() && isUsMarketOpen(timesync::nowUtc());
+}
+
+static bool isDue(const Feed& f, uint32_t now) {
+    if (!f.attempted) return true;  // first fetch right after boot, market open or not
+    uint32_t wait = f.lastOk ? f.refreshMs : f.retryMs;
+    // `now - lastAttemptAt` stays correct even when millis() wraps around (~49 days).
+    if (now - f.lastAttemptAt < wait) return false;
+    if (!f.usMarketHours || !f.lastOk) return true;
+    // A closed market's price doesn't change. One more fetch right after the
+    // close (last attempt was while open) catches the closing price.
+    return usMarketOpenNow() || f.lastAttemptWhileOpen;
+}
+
+// ---------------------------------------------------------------------------
+// Bottom message line - drawn only when its text changes.
+// ---------------------------------------------------------------------------
+
+static String shownMessage;
+
+static void setMessage(const String& text, screen::Message kind) {
+    if (text == shownMessage) return;
+    shownMessage = text;
+    if (text.isEmpty()) {
+        screen::clearMessage();
+    } else {
+        screen::showMessage(text, kind);
+    }
+}
+
+// Shows the first failing feed, or clears the line when all are fine.
+static void showFeedErrors() {
+    for (const Feed& f : feeds) {
+        if (f.attempted && !f.lastOk) {
+            setMessage(String(f.name) + ": " + f.error, screen::Message::ERROR);
+            return;
+        }
+    }
+    setMessage("", screen::Message::INFO);
+}
+
+static void runFeed(Feed& f, uint32_t now) {
+    f.attempted = true;
+    f.lastAttemptAt = now;
+    f.lastAttemptWhileOpen = usMarketOpenNow();
+
+    String text;
+    f.lastOk = f.fetch(text, f.error);
+    if (f.lastOk) {
+        f.error = "";
+        screen::showMarketValue(f.row, text);
+        Serial.printf("%s: %s\n", f.name, text.c_str());
+    } else {
+        Serial.printf("%s failed: %s\n", f.name, f.error.c_str());
+    }
+    showFeedErrors();
+}
+
+// ---------------------------------------------------------------------------
+// setup / loop
+// ---------------------------------------------------------------------------
+
 static const uint32_t kWifiHintAfterMs = 20 * 1000;
-static const uint32_t kTimeLogMs = 60 * 1000;          // step 1: time check on Serial
-
-static bool fetchedOnce = false;     // has any fetch been attempted yet?
-static uint32_t lastFetchAt = 0;     // millis() of the last attempt
-static uint32_t nextFetchDelay = 0;  // kRefreshMs or kRetryMs
-static bool hasPrice = false;
-static uint32_t lastSuccessAt = 0;
-static String lastError;             // "" = last fetch succeeded
-static uint32_t lastStatusTick = 0;
 static bool wasConnected = false;
 static bool wifiHintShown = false;
-static uint32_t lastTimeLog = 0;
-static bool timeLoggedOnce = false;
+static bool timeLogged = false;
 
-// Template values from secrets.example.h mean "no key".
-static bool hasCoinGeckoKey() {
-    return std::strncmp(COINGECKO_API_KEY, "your-", 5) != 0;
-}
-
-static void fetchBtcPrice() {
-    String body, error;
-    const char* header = hasCoinGeckoKey() ? "x-cg-demo-api-key" : nullptr;
-    const char* key = hasCoinGeckoKey() ? COINGECKO_API_KEY : nullptr;
-
-    double eur = 0.0, usd = 0.0;
-    if (!httpsGet(kBtcUrl, body, error, header, key)) {
-        lastError = error;
-    } else if (!parseCoinGeckoPrice(body.c_str(), "bitcoin", "eur", eur) ||
-               !parseCoinGeckoPrice(body.c_str(), "bitcoin", "usd", usd)) {
-        lastError = "unexpected response";
-    } else {
-        lastError = "";
-        hasPrice = true;
-        lastSuccessAt = millis();
-        screen::showBtcPrice(eur, usd);
-        Serial.printf("BTC: %.0f EUR / %.0f USD\n", eur, usd);
-    }
-    if (!lastError.isEmpty()) {
-        Serial.println("BTC fetch failed: " + lastError);
-    }
-    nextFetchDelay = lastError.isEmpty() ? kRefreshMs : kRetryMs;
-}
-
-// Bottom line: either the last error, or IP + how old the price is.
-static void drawStatus() {
-    if (!lastError.isEmpty()) {
-        screen::showStatus("Error: " + lastError + " - retrying", screen::Status::ERROR);
-    } else if (hasPrice) {
-        uint32_t ageS = (millis() - lastSuccessAt) / 1000;
-        screen::showStatus(wifi::ipAddress() + "  |  updated " + String(ageS) + "s ago",
-                           screen::Status::OK);
-    }
-}
-
-// Step 1 check: prints UTC time and the state of both exchanges, e.g.
-// "UTC 2026-11-25 14:32 | New York UTC-5 | US market open | XETRA open"
-static void logTimeAndMarkets() {
+// One line on Serial after the first time sync, e.g.
+// "Time synced: UTC 2026-11-25 14:32 | US market open"
+static void logTime() {
     int64_t utc = timesync::nowUtc();
     time_t t = static_cast<time_t>(utc);
     struct tm parts;
-    gmtime_r(&t, &parts);  // split Unix time into year/month/day... (UTC)
+    gmtime_r(&t, &parts);
     char text[24];
     strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &parts);
-    Serial.printf("UTC %s | New York UTC%+d | US market %s | XETRA %s\n", text,
-                  newYorkUtcOffset(utc) / 3600, isUsMarketOpen(utc) ? "open" : "closed",
-                  isXetraOpen(utc) ? "open" : "closed");
+    Serial.printf("Time synced: UTC %s | US market %s\n", text,
+                  isUsMarketOpen(utc) ? "open" : "closed");
 }
 
 void setup() {
@@ -103,7 +214,7 @@ void setup() {
     Serial.println("Portfolio Tracker - boot");
 
     screen::begin();
-    screen::showStatus("Connecting to WiFi...");
+    setMessage("Connecting to WiFi...", screen::Message::INFO);
     wifi::begin();
     timesync::begin();
 }
@@ -111,47 +222,38 @@ void setup() {
 void loop() {
     uint32_t now = millis();
 
-    // --- WiFi state ---
+    // --- WiFi state: react only when it changes ---
     bool connected = wifi::isConnected();
-    if (connected != wasConnected) {  // react only when the state changes
+    if (connected != wasConnected) {
         wasConnected = connected;
         if (connected) {
             Serial.println("WiFi connected, IP " + wifi::ipAddress());
-            screen::showStatus("WiFi OK: " + wifi::ipAddress(), screen::Status::OK);
+            // Shown until the first price arrives (needed later to open the web UI).
+            setMessage("WiFi OK  " + wifi::ipAddress(), screen::Message::INFO);
         } else {
             Serial.println("WiFi disconnected");
-            screen::showStatus("Connecting to WiFi...");
+            setMessage("WiFi lost - reconnecting...", screen::Message::ERROR);
         }
     }
     if (!connected) {
-        if (now > kWifiHintAfterMs && !fetchedOnce && !wifiHintShown) {
+        if (now > kWifiHintAfterMs && !wifiHintShown && !feeds[0].attempted) {
             // Still nothing after 20 s: most likely wrong credentials or a 5 GHz network.
-            // Drawn once - loop() runs thousands of times per second.
             wifiHintShown = true;
-            screen::showStatus("No WiFi - check secrets.h (2.4 GHz only)", screen::Status::ERROR);
+            setMessage("No WiFi - check secrets.h (2.4 GHz only)", screen::Message::ERROR);
         }
         return;  // nothing else to do without a network
     }
 
-    // --- Time (step 1 check): first log right after sync, then once a minute ---
-    if (timesync::isSynced() && (!timeLoggedOnce || now - lastTimeLog >= kTimeLogMs)) {
-        timeLoggedOnce = true;
-        lastTimeLog = now;
-        logTimeAndMarkets();
+    if (!timeLogged && timesync::isSynced()) {
+        timeLogged = true;
+        logTime();
     }
 
-    // --- Price refresh ---
-    // `now - lastFetchAt` stays correct even when millis() wraps around (~49 days).
-    if (!fetchedOnce || now - lastFetchAt >= nextFetchDelay) {
-        fetchedOnce = true;
-        lastFetchAt = now;
-        fetchBtcPrice();
-        drawStatus();
-    }
-
-    // --- Status line, once per second ---
-    if (now - lastStatusTick >= kStatusTickMs) {
-        lastStatusTick = now;
-        drawStatus();
+    // --- Prices: at most one fetch per pass ---
+    for (Feed& f : feeds) {
+        if (isDue(f, now)) {
+            runFeed(f, now);
+            break;
+        }
     }
 }

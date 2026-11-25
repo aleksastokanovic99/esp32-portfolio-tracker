@@ -20,7 +20,7 @@ if [ ! -f "$DEPS/ArduinoJson.h" ]; then
         "https://github.com/bblanchon/ArduinoJson/releases/download/v$ARDUINOJSON_VERSION/ArduinoJson-v$ARDUINOJSON_VERSION.h"
 fi
 
-CXXFLAGS="-std=c++17 -Wall -Wextra -Ilib/portfolio -Ilib/prices -Ilib/storage -Ilib/market -I$DEPS"
+CXXFLAGS="-std=c++17 -Wall -Wextra -Ilib/portfolio -Ilib/prices -Ilib/storage -Ilib/market -Ilib/format -I$DEPS"
 
 echo "=== test_portfolio"
 g++ $CXXFLAGS lib/portfolio/Portfolio.cpp test/test_portfolio/test_main.cpp -o build/test_portfolio
@@ -50,3 +50,8 @@ echo
 echo "=== test_market"
 g++ $CXXFLAGS lib/market/MarketHours.cpp test/test_market/test_main.cpp -o build/test_market
 ./build/test_market
+
+echo
+echo "=== test_format"
+g++ $CXXFLAGS lib/format/NumberFormat.cpp test/test_format/test_main.cpp -o build/test_format
+./build/test_format

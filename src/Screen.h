@@ -1,9 +1,17 @@
-// Everything drawn on the 2.4" display (320x240 in landscape).
+// Everything drawn on the 2.4" display (320x240, landscape). One page:
 //
-// Layout (iteration 1):
-//   top     : "BITCOIN" title
-//   middle  : price in EUR (large) and USD (smaller)
-//   bottom  : status line (WiFi, last update, errors)
+//   BTC                          $94,321     <- market rows (USD)
+//   GOLD                        $2,812.40
+//   SPY                           $601.20
+//   ------------------------------------
+//   Invested                           --    <- portfolio rows (EUR, step 4)
+//   Value                              --
+//   Unrealised                         --
+//   Realised                           --
+//   (message line - only when there is a problem)
+//
+// The static parts (labels, divider) are drawn once in begin(); the value
+// functions only repaint their own row, so the screen never flickers.
 
 #pragma once
 
@@ -11,15 +19,18 @@
 
 namespace screen {
 
-// Colors of the status line.
-enum class Status { INFO, OK, ERROR };
+enum class MarketRow { BTC = 0, GOLD = 1, SPY = 2 };
 
+enum class Message { INFO, ERROR };
+
+// Initializes the display and draws the static layout.
 void begin();
 
-// Redraws the price area.
-void showBtcPrice(double eur, double usd);
+// Replaces the value of one market row, e.g. "$94,321".
+void showMarketValue(MarketRow row, const String& text);
 
-// Overwrites the status line at the bottom of the screen.
-void showStatus(const String& text, Status kind = Status::INFO);
+// Bottom line: shows a message, or clears it.
+void showMessage(const String& text, Message kind);
+void clearMessage();
 
 }  // namespace screen
