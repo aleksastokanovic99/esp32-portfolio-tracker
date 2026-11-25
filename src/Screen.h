@@ -42,6 +42,10 @@ void showMarketValue(MarketRow row, const String& text);
 // Fills the portfolio rows.
 void showTotals(const Totals& totals);
 
+// Raw reading of the resistive touch controller (XPT2046) - pressure z and
+// uncalibrated x/y (0..4095). Returns false when not pressed.
+bool readTouchRaw(uint16_t& x, uint16_t& y, uint16_t& z);
+
 // Bottom line: shows a message, or clears it.
 void showMessage(const String& text, Message kind);
 void clearMessage();

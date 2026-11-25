@@ -130,3 +130,20 @@ void clearMessage() {
 }
 
 }  // namespace screen
+
+namespace screen {
+
+bool readTouchRaw(uint16_t& x, uint16_t& y, uint16_t& z) {
+#ifdef TOUCH_CS
+    // TFT_eSPI talks to the XPT2046 over the display's SPI bus (chip select TOUCH_CS).
+    z = tft.getTouchRawZ();
+    if (z < 100) return false;  // no (or too light) pressure
+    tft.getTouchRaw(&x, &y);
+    return true;
+#else
+    x = y = z = 0;
+    return false;
+#endif
+}
+
+}  // namespace screen
