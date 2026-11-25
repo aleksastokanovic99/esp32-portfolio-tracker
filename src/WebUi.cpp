@@ -81,13 +81,8 @@ static void handleDeleteTrade() {
 
 static void handleNotFound() {
     logRequest();
-    if (server.uri().startsWith("/api/")) {
-        // The symbol search comes in the next step.
-        server.send(501, kText,
-                    "Not available on the board yet - use the dev server for this for now.");
-        return;
-    }
-    server.send(404, kText, "not found");
+    bool isApi = server.uri().startsWith("/api/");
+    server.send(404, kText, isApi ? "unknown endpoint" : "not found");
 }
 
 void begin(const Api& handlers) {
@@ -115,6 +110,11 @@ void begin(const Api& handlers) {
     server.on("/api/portfolio", HTTP_GET, [] {
         logRequest();
         server.send(200, kJson, api.portfolioJson());
+    });
+
+    server.on("/api/search", HTTP_GET, [] {
+        logRequest();
+        sendReply(api.search(server.arg("type"), server.arg("q")));
     });
 
     server.onNotFound(handleNotFound);

@@ -31,6 +31,7 @@
 #include "PositionList.h"
 #include "Prices.h"
 #include "Screen.h"
+#include "Search.h"
 #include "TimeSync.h"
 #include "Touch.h"
 #include "TradeJson.h"
@@ -317,6 +318,25 @@ static webui::Reply apiAddTrade(const String& json) {
     return {201, tradeToJson(trade).c_str()};
 }
 
+// The phone searches while typing (with a short pause), so this runs often.
+static webui::Reply apiSearch(const String& type, const String& query) {
+    // Gold has one fixed "symbol" (XAU), the form doesn't search for it.
+    if (query.length() < 2 || (type != "STOCK" && type != "CRYPTO")) {
+        return {200, "[]"};
+    }
+    if (query.length() > 40) {
+        return {400, "search text too long"};
+    }
+    std::vector<SymbolMatch> matches;
+    String error;
+    if (!search::find(type, query, matches, error)) {
+        Serial.println("  search failed: " + error);
+        return {502, "search failed: " + error};
+    }
+    Serial.printf("  %u match(es)\n", (unsigned)matches.size());
+    return {200, symbolMatchesToJson(matches).c_str()};
+}
+
 static webui::Reply apiDeleteTrade(int id) {
     if (!tradesError.isEmpty()) {
         return {409, "The board couldn't load its trades (" + tradesError + ") - fix that first."};
@@ -375,7 +395,7 @@ void setup() {
     }
     wifi::begin();
     timesync::begin();
-    webui::begin({apiTrades, apiPortfolio, apiAddTrade, apiDeleteTrade});
+    webui::begin({apiTrades, apiPortfolio, apiAddTrade, apiDeleteTrade, apiSearch});
 }
 
 void loop() {

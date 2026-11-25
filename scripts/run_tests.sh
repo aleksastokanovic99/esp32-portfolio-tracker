@@ -68,3 +68,8 @@ echo "=== test_api"
 g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/portfolio/Valuation.cpp \
     lib/api/ApiJson.cpp test/test_api/test_main.cpp -o build/test_api
 ./build/test_api
+
+echo
+echo "=== test_search"
+g++ $CXXFLAGS lib/prices/SymbolSearch.cpp test/test_search/test_main.cpp -o build/test_search
+./build/test_search
