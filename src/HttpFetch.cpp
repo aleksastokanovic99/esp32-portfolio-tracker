@@ -6,11 +6,11 @@
 bool httpsGet(const char* url, String& body, String& error,
               const char* headerName, const char* headerValue) {
     WiFiClientSecure client;
-    // TODO(security): the connection is encrypted, but the server's
-    // certificate is NOT verified, so we can't be sure we talk to the real
-    // server. Acceptable while we only fetch public prices; must be replaced
-    // with certificate verification before any API key is sent.
-    client.setInsecure();
+    // Verify the server's certificate against the root CA bundle built into
+    // the ESP32 framework (based on Mozilla's list, like a browser uses).
+    // The connection fails if the certificate chain doesn't lead to one of
+    // those roots - e.g. someone impersonating the API server to steal a key.
+    client.useBuiltinCACertBundle();
 
     HTTPClient http;
     http.setTimeout(10000);  // ms
@@ -30,6 +30,11 @@ bool httpsGet(const char* url, String& body, String& error,
     } else if (status < 0) {
         // Negative codes are connection problems (DNS, TLS, timeout...).
         error = HTTPClient::errorToString(status);
+        // The TLS layer knows more, e.g. why a certificate was rejected.
+        char tlsError[100];
+        if (client.lastError(tlsError, sizeof(tlsError)) != 0) {
+            Serial.printf("TLS error for %s: %s\n", url, tlsError);
+        }
     } else {
         error = "HTTP " + String(status);
     }
