@@ -22,4 +22,7 @@ bool begin(String& error);
 // Reads and parses /trades.json. A missing file means "no trades yet".
 bool load(std::vector<Trade>& trades, String& error);
 
+// The raw content of /trades.json for GET /api/trades ("[]" if missing).
+String readRaw();
+
 }  // namespace tradestore

@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 
+#include "ApiJson.h"
 #include "Ledger.h"
 #include "TradeJson.h"
 #include "Valuation.h"
@@ -83,18 +84,6 @@ static bool parseMarket(const std::string& json, double& usdPerEur,
     return true;
 }
 
-static const char* currencyName(Currency c) {
-    return c == Currency::USD ? "USD" : "EUR";
-}
-
-static const char* assetTypeName(AssetType t) {
-    switch (t) {
-        case AssetType::CRYPTO: return "CRYPTO";
-        case AssetType::GOLD:   return "GOLD";
-        default:                return "STOCK";
-    }
-}
-
 static int cmdPortfolio(const char* tradesPath, const char* marketPath) {
     std::string tradesJson, marketJson, error;
     if (!readFile(tradesPath, tradesJson)) return printResult(false, std::string("can't read ") + tradesPath);
@@ -113,47 +102,8 @@ static int cmdPortfolio(const char* tradesPath, const char* marketPath) {
     std::map<std::string, AssetInfo> info = assetInfoFromTrades(trades);
     applyQuotes(portfolio, info, quotes, usdPerEur);
 
-    JsonDocument out;
-    out["ok"] = true;
-    out["usdPerEur"] = usdPerEur;
-
-    JsonObject totals = out["totals"].to<JsonObject>();
-    totals["investedEur"] = portfolio.totalInvestedEur();
-    totals["valueEur"] = portfolio.totalValueEur();
-    totals["realisedPnlEur"] = portfolio.totalRealisedPnlEur();
-    totals["realisedCostEur"] = portfolio.totalRealisedCostEur();  // base of the realised %
-    totals["unrealisedPnlEur"] = portfolio.totalUnrealisedPnlEur();
-
-    JsonArray positions = out["positions"].to<JsonArray>();
-    for (const Position& p : portfolio.positions()) {
-        const AssetInfo& a = info[p.id()];
-        JsonObject o = positions.add<JsonObject>();
-        o["id"] = p.id();
-        o["symbol"] = a.symbol;
-        o["name"] = a.name;
-        o["assetType"] = assetTypeName(a.assetType);
-        o["currency"] = currencyName(p.currency());
-        o["open"] = p.quantity() > 0.0;
-        o["hasPrice"] = p.hasCurrentPrice();
-        o["quantity"] = p.quantity();   // gold: grams
-        // Prices in market units (gold: per troy ounce), position currency.
-        o["avgBuyPrice"] = positionPriceToMarketUnit(a.assetType, p.avgBuyPrice());
-        o["currentPrice"] = positionPriceToMarketUnit(a.assetType, p.currentPrice());
-        o["invested"] = p.invested();
-        o["marketValue"] = p.marketValue();
-        o["unrealisedPnl"] = p.unrealisedPnl();
-        o["realisedPnl"] = p.realisedPnl();
-        o["investedEur"] = p.investedEur();
-        o["valueEur"] = portfolio.valueEur(p);
-        o["unrealisedPnlEur"] = portfolio.unrealisedPnlEur(p);
-        o["realisedPnlEur"] = p.realisedPnlEur();
-        o["realisedCost"] = p.realisedCost();          // cost of the sold lots
-        o["realisedCostEur"] = p.realisedCostEur();
-    }
-
-    std::string text;
-    serializeJson(out, text);
-    std::printf("%s\n", text.c_str());
+    // The same JSON the ESP32 sends for GET /api/portfolio (lib/api).
+    std::printf("%s\n", portfolioToJson(portfolio, info, usdPerEur).c_str());
     return 0;
 }
 

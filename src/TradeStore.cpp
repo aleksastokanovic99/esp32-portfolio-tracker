@@ -41,4 +41,13 @@ bool load(std::vector<Trade>& trades, String& error) {
     return true;
 }
 
+String readRaw() {
+    if (!LittleFS.exists(kPath)) return "[]";
+    File file = LittleFS.open(kPath, "r");
+    if (!file) return "[]";
+    String json = file.readString();
+    file.close();
+    return json;
+}
+
 }  // namespace tradestore

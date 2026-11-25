@@ -9,6 +9,8 @@
 //   lib/display     - text of the position pages (unit-tested on the PC)
 //   Touch           - taps on the screen (tap = next page)
 //   Screen          - draws the pages on the display
+//   WebUi           - web server for the phone (page + REST API, portfolio.local)
+//   lib/api         - JSON of the API responses (unit-tested on the PC)
 //
 // loop() never waits with delay(): it runs thousands of times per second and
 // only checks "is there something to do?". That keeps the board responsive
@@ -22,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "ApiJson.h"
 #include "Ledger.h"
 #include "MarketHours.h"
 #include "NumberFormat.h"
@@ -32,6 +35,7 @@
 #include "Touch.h"
 #include "TradeStore.h"
 #include "Valuation.h"
+#include "WebUi.h"
 #include "WifiConnection.h"
 
 // ---------------------------------------------------------------------------
@@ -82,6 +86,7 @@ static void loadTrades() {
 static bool hasTotals = false;
 static screen::Totals totals;
 static std::vector<PositionLine> positionLines;  // open positions, best % first
+static Portfolio pricedPortfolio;                // with current prices (for the web API)
 
 // Applies the latest prices to a copy of the portfolio and computes the
 // totals (EUR) and the position lines (each in its own currency).
@@ -109,6 +114,7 @@ static void computePortfolio() {
     hasTotals = true;
 
     positionLines = buildPositionLines(portfolio, assets);
+    pricedPortfolio = portfolio;
 }
 
 static void showMarket() {
@@ -169,6 +175,11 @@ static void nextPage() {
 
 static String shownMessage;
 
+// Where the phone opens the web UI, e.g. "portfolio.local  |  192.168.1.47".
+static String webAddress() {
+    return String(webui::kHostName) + ".local  |  " + wifi::ipAddress();
+}
+
 static void setMessage(const String& text, screen::Message kind) {
     if (text == shownMessage) return;
     shownMessage = text;
@@ -201,8 +212,28 @@ static void showProblems() {
         setMessage(text, screen::Message::ERROR);
         return;
     }
-    // No problems: show the address the web UI will be reachable at.
-    setMessage("WiFi OK  " + wifi::ipAddress(), screen::Message::INFO);
+    // No problems: show where the phone can open the web UI.
+    setMessage(webAddress(), screen::Message::INFO);
+}
+
+// ---------------------------------------------------------------------------
+// Web API (served by WebUi; the data lives here)
+// ---------------------------------------------------------------------------
+
+static String apiTrades() {
+    return tradestore::readRaw();
+}
+
+// The same JSON the dev server returns (lib/api), with the prices the board
+// already has - no extra API calls.
+static String apiPortfolio() {
+    if (!tradesError.isEmpty()) {
+        return errorJson(tradesError.c_str()).c_str();
+    }
+    if (!hasTotals) {
+        return errorJson("Prices are still loading - try again in a few seconds.").c_str();
+    }
+    return portfolioToJson(pricedPortfolio, assets, prices::usdPerEur()).c_str();
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +272,7 @@ void setup() {
     }
     wifi::begin();
     timesync::begin();
+    webui::begin({apiTrades, apiPortfolio});
 }
 
 void loop() {
@@ -251,15 +283,18 @@ void loop() {
         nextPage();
     }
 
+    // --- Web server: answer the phone ---
+    webui::handle();
+
     // --- WiFi state: react only when it changes ---
     bool connected = wifi::isConnected();
     if (connected != wasConnected) {
         wasConnected = connected;
         if (connected) {
             Serial.println("WiFi connected, IP " + wifi::ipAddress());
-            // Shown until the first price arrives (needed later to open the web UI).
+            webui::onWifiConnected();  // portfolio.local
             if (tradesError.isEmpty()) {
-                setMessage("WiFi OK  " + wifi::ipAddress(), screen::Message::INFO);
+                setMessage(webAddress(), screen::Message::INFO);
             }
         } else {
             Serial.println("WiFi disconnected");
