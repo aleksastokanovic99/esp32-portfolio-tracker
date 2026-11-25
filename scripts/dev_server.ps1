@@ -132,6 +132,8 @@ function Test-Trade($t) {
     if (-not ($t.price -gt 0))                             { return "price must be > 0" }
     if ($t.currency -notin @("USD", "EUR"))                { return "currency must be USD or EUR" }
     if ($t.date -notmatch '^\d{4}-\d{2}-\d{2}$')          { return "date must be YYYY-MM-DD" }
+    # fee is optional (older clients don't send it), but never negative
+    if ($null -ne $t.fee -and -not ($t.fee -ge 0))         { return "fee must be 0 or more" }
     return $null
 }
 
@@ -323,6 +325,7 @@ function Invoke-AddTrade($ctx) {
         symbol = $trade.symbol; name = $trade.name; priceId = $trade.priceId
         qty = [double]$trade.qty; price = [double]$trade.price
         currency = $trade.currency; date = $trade.date
+        fee = if ($null -ne $trade.fee) { [double]$trade.fee } else { 0.0 }   # optional
     }
 
     $candidate = @($trades) + $saved

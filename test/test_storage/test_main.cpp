@@ -12,7 +12,7 @@ static void test_parse_valid_trades() {
     const char* json = R"([
         {"id":1,"side":"BUY","assetType":"STOCK","symbol":"META","name":"Meta Platforms",
          "priceId":"META","qty":2,"price":500.5,"currency":"USD","date":"2026-11-20",
-         "usdPerEur":1.09},
+         "usdPerEur":1.09,"fee":1.5},
         {"id":2,"side":"SELL","assetType":"GOLD","symbol":"XAU","priceId":"XAU",
          "qty":10,"price":3400,"currency":"EUR","date":"2026-11-21"}
     ])";
@@ -28,11 +28,13 @@ static void test_parse_valid_trades() {
     EXPECT_NEAR(a.qty, 2);
     EXPECT_NEAR(a.price, 500.5);
     EXPECT_NEAR(a.usdPerEur, 1.09);
+    EXPECT_NEAR(a.fee, 1.5);
 
     const Trade& b = trades[1];
     EXPECT_TRUE(b.side == Side::SELL && b.assetType == AssetType::GOLD);
     EXPECT_TRUE(b.currency == Currency::EUR);
     EXPECT_NEAR(b.usdPerEur, 0);  // missing -> 0, fine for EUR trades
+    EXPECT_NEAR(b.fee, 0);        // missing -> 0 (trades saved before fees existed)
 }
 
 static void test_parse_errors() {
@@ -53,6 +55,11 @@ static void test_parse_errors() {
         "priceId":"A","qty":1,"price":1,"currency":"USD","date":"2026-01-01"}])";
     EXPECT_TRUE(!parseTrades(badSide, trades, error));
     EXPECT_TRUE(error == "trade #7: invalid side");
+
+    const char* negativeFee = R"([{"id":8,"side":"BUY","assetType":"STOCK","symbol":"A",
+        "priceId":"A","qty":1,"price":1,"currency":"EUR","date":"2026-01-01","fee":-2}])";
+    EXPECT_TRUE(!parseTrades(negativeFee, trades, error));
+    EXPECT_TRUE(error == "trade #8: fee can't be negative");
 }
 
 int main() {

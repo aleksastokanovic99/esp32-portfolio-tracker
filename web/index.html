@@ -105,6 +105,14 @@
                     </label>
                 </div>
 
+                <!-- Broker commission for the whole trade (e.g. from the IBKR
+                     statement). Buy: added to the cost; sell: reduces the result. -->
+                <label>Fee <span id="fee-unit" class="unit"></span>
+                    <input type="number" name="fee" step="any" min="0" inputmode="decimal"
+                           placeholder="0">
+                    <small class="hint">Total commission for this trade, optional.</small>
+                </label>
+
                 <p id="form-error" class="error" hidden></p>
                 <button type="submit">Save trade 🚀</button>
             </form>

@@ -77,6 +77,49 @@ static void test_realised_percent_base() {
     EXPECT_NEAR(meta.invested(), 1150);  // the unsold lots are not part of the base
 }
 
+// Real case: IBKR shows avg 113.84 for VUAA because it includes commissions.
+// Two buys still held, 9.02 EUR of fees in total.
+static void test_buy_fee_is_part_of_cost() {
+    std::printf("test_buy_fee_is_part_of_cost\n");
+    Position vuaa("VUAA.MI", Currency::EUR);
+    vuaa.buy(1, 112.9294, 0, 4.50);
+    vuaa.buy(5, 112.21798, 0, 4.52);
+    EXPECT_NEAR(vuaa.lots()[1].price, 112.21798 + 4.52 / 5);   // fee spread over the lot
+    EXPECT_NEAR(vuaa.invested(), 112.9294 + 5 * 112.21798 + 9.02);
+    EXPECT_NEAR(vuaa.avgBuyPrice(), (112.9294 + 5 * 112.21798 + 9.02) / 6);  // 113.84
+}
+
+// A sell's commission reduces the realised PnL; the buy's raised the cost.
+static void test_sell_fee_reduces_realised() {
+    std::printf("test_sell_fee_reduces_realised\n");
+    Position etf("VWCE.DE", Currency::EUR);
+    etf.buy(2, 100, 0, 2);   // lot cost 101 per share
+    etf.sell(2, 120, 0, 3);
+    EXPECT_NEAR(etf.realisedPnl(), (120 - 101) * 2 - 3);  // 35
+    EXPECT_NEAR(etf.realisedCost(), 202);
+    EXPECT_NEAR(etf.realisedPnlEur(), 35);
+}
+
+// USD fees are converted to EUR at the rate of their own trade date.
+static void test_usd_fees_in_eur() {
+    std::printf("test_usd_fees_in_eur\n");
+    Position meta("META", Currency::USD);
+    meta.buy(1, 100, 1.25, 5);    // cost 105 USD = 84 EUR
+    meta.sell(1, 125, 1.00, 2.5); // proceeds 125 USD = 125 EUR, fee 2.5 EUR
+    EXPECT_NEAR(meta.realisedPnl(), (125 - 105) - 2.5);   // 17.5 USD
+    EXPECT_NEAR(meta.realisedPnlEur(), (125 - 84) - 2.5); // 38.5 EUR
+}
+
+static void test_negative_fee_is_rejected() {
+    std::printf("test_negative_fee_is_rejected\n");
+    Position p("AAPL", Currency::USD);
+    EXPECT_TRUE(!p.buy(1, 100, 1.25, -1));
+    EXPECT_TRUE(p.lots().empty());
+    EXPECT_TRUE(p.buy(1, 100, 1.25, 0));
+    EXPECT_TRUE(!p.sell(1, 100, 1.25, -1));
+    EXPECT_NEAR(p.quantity(), 1);
+}
+
 // Without a price, value = cost, so unrealised PnL is 0.
 static void test_no_price_valued_at_cost() {
     std::printf("test_no_price_valued_at_cost\n");
@@ -191,6 +234,10 @@ int main() {
     test_fifo_basic_example();
     test_fifo_sell_across_lots();
     test_realised_percent_base();
+    test_buy_fee_is_part_of_cost();
+    test_sell_fee_reduces_realised();
+    test_usd_fees_in_eur();
+    test_negative_fee_is_rejected();
     test_no_price_valued_at_cost();
     test_sell_everything_resets_position();
     test_invalid_trades_are_rejected();

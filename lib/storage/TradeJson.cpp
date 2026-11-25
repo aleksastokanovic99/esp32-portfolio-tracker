@@ -31,9 +31,11 @@ static std::string parseTrade(JsonObjectConst obj, Trade& t) {
     t.qty = obj["qty"] | 0.0;
     t.price = obj["price"] | 0.0;
     t.usdPerEur = obj["usdPerEur"] | 0.0;   // optional for EUR trades
+    t.fee = obj["fee"] | 0.0;               // optional, older trades have none
 
     if (t.symbol.empty() || t.priceId.empty()) return "symbol and priceId are required";
     if (t.date.size() != 10) return "date must be YYYY-MM-DD";
+    if (t.fee < 0.0) return "fee can't be negative";
     return "";
 }
 

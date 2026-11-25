@@ -25,6 +25,7 @@ struct Trade {
     Currency currency = Currency::USD;
     std::string date;      // "YYYY-MM-DD"
     double usdPerEur = 0.0;  // EUR/USD rate on `date`; required for USD trades
+    double fee = 0.0;        // broker commission for the whole trade, in `currency` (optional)
 };
 
 // Replays all trades (sorted by date, then id) into `portfolio`, which

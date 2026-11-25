@@ -36,17 +36,17 @@ bool buildPortfolio(const std::vector<Trade>& trades, Portfolio& portfolio,
                                                       : t.price;
         bool ok = false;
         if (t.side == Side::BUY) {
-            ok = portfolio.buy(t.priceId, t.currency, t.qty, price, t.usdPerEur);
+            ok = portfolio.buy(t.priceId, t.currency, t.qty, price, t.usdPerEur, t.fee);
             if (!ok) {
                 const Position* p = portfolio.find(t.priceId);
                 if (p != nullptr && p->currency() != t.currency) {
                     error = describe(t) + ": currency differs from earlier trades of this asset";
                 } else {
-                    error = describe(t) + ": invalid quantity or price";
+                    error = describe(t) + ": invalid quantity, price or fee";
                 }
             }
         } else {
-            ok = portfolio.sell(t.priceId, t.qty, price, t.usdPerEur);
+            ok = portfolio.sell(t.priceId, t.qty, price, t.usdPerEur, t.fee);
             if (!ok) {
                 const Position* p = portfolio.find(t.priceId);
                 char held[64];

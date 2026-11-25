@@ -16,21 +16,30 @@ double Position::priceInEur(double price, double usdPerEur) const {
     return usdPerEur > 0.0 ? price / usdPerEur : 0.0;
 }
 
-bool Position::buy(double qty, double price, double usdPerEur) {
-    double priceEur = priceInEur(price, usdPerEur);
-    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0) {
+bool Position::buy(double qty, double price, double usdPerEur, double fee) {
+    if (qty <= 0.0 || price <= 0.0 || fee < 0.0) {
         return false;
     }
+    // The commission is part of what the shares cost.
+    double costPrice = price + fee / qty;
+    double costPriceEur = priceInEur(costPrice, usdPerEur);
+    if (costPriceEur <= 0.0) {
+        return false;  // USD trade without a rate
+    }
     // Every buy is its own lot, kept in purchase order.
-    lots_.push_back(Lot{qty, price, priceEur});
+    lots_.push_back(Lot{qty, costPrice, costPriceEur});
     return true;
 }
 
-bool Position::sell(double qty, double price, double usdPerEur) {
+bool Position::sell(double qty, double price, double usdPerEur, double fee) {
     double priceEur = priceInEur(price, usdPerEur);
-    if (qty <= 0.0 || price <= 0.0 || priceEur <= 0.0 || qty > quantity() + kQtyEpsilon) {
+    if (qty <= 0.0 || price <= 0.0 || fee < 0.0 || priceEur <= 0.0 ||
+        qty > quantity() + kQtyEpsilon) {
         return false;
     }
+    // The commission reduces what the sale brought in.
+    realisedPnl_ -= fee;
+    realisedPnlEur_ -= priceInEur(fee, usdPerEur);
 
     // FIFO: take from the oldest lot first, moving to the next one when it
     // runs out. The last lot touched may be consumed only partially.
@@ -110,13 +119,13 @@ const Position* Portfolio::find(const std::string& id) const {
 }
 
 bool Portfolio::buy(const std::string& id, Currency currency, double qty, double price,
-                    double usdPerEur) {
+                    double usdPerEur, double fee) {
     Position* p = findMutable(id);
     if (p == nullptr) {
         // Try the trade on a temporary position first, so an invalid trade
         // doesn't leave an empty position behind.
         Position fresh(id, currency);
-        if (!fresh.buy(qty, price, usdPerEur)) {
+        if (!fresh.buy(qty, price, usdPerEur, fee)) {
             return false;
         }
         positions_.push_back(fresh);
@@ -126,12 +135,13 @@ bool Portfolio::buy(const std::string& id, Currency currency, double qty, double
         // Mixing currencies would make the average price meaningless.
         return false;
     }
-    return p->buy(qty, price, usdPerEur);
+    return p->buy(qty, price, usdPerEur, fee);
 }
 
-bool Portfolio::sell(const std::string& id, double qty, double price, double usdPerEur) {
+bool Portfolio::sell(const std::string& id, double qty, double price, double usdPerEur,
+                     double fee) {
     Position* p = findMutable(id);
-    return p != nullptr && p->sell(qty, price, usdPerEur);
+    return p != nullptr && p->sell(qty, price, usdPerEur, fee);
 }
 
 bool Portfolio::setCurrentPrice(const std::string& id, double price) {

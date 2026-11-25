@@ -10,7 +10,10 @@
 // Trade JSON:
 //   { "id": 1, "side": "BUY", "assetType": "STOCK", "symbol": "VWCE.DE",
 //     "name": "Vanguard FTSE All-World...", "priceId": "VWCE.DE",
-//     "qty": 10, "price": 150.5, "currency": "EUR", "date": "2026-11-23" }
+//     "qty": 10, "price": 150.5, "currency": "EUR", "date": "2026-11-23",
+//     "fee": 1.25 }
+//
+// fee = broker commission for the whole trade, in the trade currency (optional).
 //
 // priceId = the id used to fetch the live price:
 //   STOCK  -> Yahoo-style symbol. No suffix (AAPL) = US -> Twelve Data,
@@ -147,11 +150,17 @@ function setHint(text, ok = false) {
     hintEl.classList.toggle("ok", ok);
 }
 
+// The fee is in the trade's currency - show which one next to the field.
+function updateFeeUnit() {
+    document.getElementById("fee-unit").textContent = `(${currencyEl.value})`;
+}
+
 function onAssetTypeChange() {
     const cfg = ASSET_TYPES[assetTypeEl.value];
     document.getElementById("qty-unit").textContent = cfg.qtyUnit;
     document.getElementById("price-unit").textContent = cfg.priceUnit;
     currencyEl.value = cfg.currency;   // sensible default, user can still change it
+    updateFeeUnit();
     hideSuggestions();
 
     if (cfg.fixed) {
@@ -195,6 +204,7 @@ function pickSuggestion(item) {
     // European listings (symbol with exchange suffix) are usually bought in EUR.
     if (assetTypeEl.value === "STOCK") {
         currencyEl.value = selected.symbol.includes(".") ? "EUR" : "USD";
+        updateFeeUnit();
     }
     hideSuggestions();
 }
@@ -263,6 +273,7 @@ function validate(trade) {
     if (!trade.priceId) return "Pick a symbol from the search results.";
     if (!(trade.qty > 0)) return "Quantity must be greater than 0.";
     if (!(trade.price > 0)) return "Price must be greater than 0.";
+    if (!(trade.fee >= 0)) return "Fee can't be negative.";
     if (!trade.date) return "Date is required.";
     if (trade.date > today()) return "Date can't be in the future.";
     return null;
@@ -287,6 +298,7 @@ async function onSubmit(event) {
         price: parseFloat(data.get("price")),
         currency: data.get("currency"),
         date: data.get("date"),
+        fee: data.get("fee") === "" ? 0 : parseFloat(data.get("fee")),
     };
 
     const error = validate(trade);
@@ -300,6 +312,7 @@ async function onSubmit(event) {
         showError(null);
         form.qty.value = "";
         form.price.value = "";
+        form.fee.value = "";
         await refreshAll();
     } catch (e) {
         showError(e.message);
@@ -342,7 +355,8 @@ async function renderTrades() {
         info.querySelector("strong").textContent = t.symbol;
         info.querySelector(".meta").textContent =
             `${formatNumber(t.qty)}${isGold ? " g" : ""} @ ${formatNumber(t.price)} ` +
-            `${t.currency}${isGold ? "/oz" : ""} · ${t.date}`;
+            `${t.currency}${isGold ? "/oz" : ""} · ${t.date}` +
+            (t.fee > 0 ? ` · fee ${formatNumber(t.fee)}` : "");
 
         const del = document.createElement("button");
         del.type = "button";
@@ -368,9 +382,10 @@ async function renderTrades() {
 //
 // Response (computed by the C++ code):
 //   { ok, usdPerEur,
-//     totals: { investedEur, valueEur, realisedPnlEur, unrealisedPnlEur },
+//     totals: { investedEur, valueEur, realisedPnlEur, realisedCostEur, unrealisedPnlEur },
 //     positions: [ { id, symbol, name, assetType, currency, open, hasPrice,
-//                    quantity, avgBuyPrice, currentPrice, unrealisedPnl, realisedPnl,
+//                    quantity, avgBuyPrice, currentPrice, invested, marketValue,
+//                    unrealisedPnl, realisedPnl, realisedCost, realisedCostEur,
 //                    investedEur, valueEur, unrealisedPnlEur, realisedPnlEur }, ... ] }
 // Gold: quantity in grams, prices per troy ounce.
 
@@ -410,41 +425,50 @@ function line(left, right = "", rightClass = "") {
     return div;
 }
 
+// A position is shown in the currency it was bought in (p.currency): value,
+// prices, PnL and realised. Only the totals at the top are in EUR.
 function renderPosition(p) {
     const li = document.createElement("li");
     const isGold = p.assetType === "GOLD";
     const unit = isGold ? "/oz" : "";
     const qty = `${formatNumber(p.quantity)}${isGold ? " g" : ""}`;
+    const cur = p.currency;
+
+    // Realised result of the sales, with % of what the sold lots cost.
+    const realised = () => line(
+        "Realised",
+        formatPnl(p.realisedPnl, cur) + formatPercent(p.realisedPnl, p.realisedCost),
+        pnlClass(p.realisedPnl));
 
     if (!p.open) {
         // Closed: only the realised result matters.
-        li.append(
-            line(`${p.symbol}  ${p.name || ""}`),
-            line("Realised PnL", formatPnl(p.realisedPnlEur, "EUR"), pnlClass(p.realisedPnlEur)));
+        li.append(line(`${p.symbol}  ${p.name || ""}`), realised());
         return li;
     }
 
-    const head = line(`${p.symbol}  ${p.name || ""}`, formatMoney(p.valueEur, "EUR"));
+    const head = line(`${p.symbol}  ${p.name || ""}`, formatMoney(p.marketValue, cur));
     head.children[0].style.fontWeight = "600";
     head.children[1].style.fontWeight = "600";
 
-    const price = p.hasPrice ? formatMoney(p.currentPrice, p.currency) + unit : "n/a";
+    const price = p.hasPrice ? formatMoney(p.currentPrice, cur) + unit : "n/a";
     const details = line(
-        `${qty} · avg ${formatMoney(p.avgBuyPrice, p.currency)}${unit} → ${price}`,
-        formatPnl(p.unrealisedPnlEur, "EUR") + formatPercent(p.unrealisedPnlEur, p.investedEur),
-        pnlClass(p.unrealisedPnlEur));
+        `${qty} · avg ${formatMoney(p.avgBuyPrice, cur)}${unit} → ${price}`,
+        formatPnl(p.unrealisedPnl, cur) + formatPercent(p.unrealisedPnl, p.invested),
+        pnlClass(p.unrealisedPnl));
     details.children[0].className = "muted";
 
     li.append(head, details);
 
-    // USD positions: also show the PnL in USD (without the FX effect).
-    if (p.currency !== "EUR" && p.hasPrice) {
-        const usd = line("", `${formatPnl(p.unrealisedPnl, p.currency)} in ${p.currency}`);
-        usd.children[1].className = "muted";
-        li.append(usd);
+    // Non-EUR positions: the EUR equivalent (what counts in the totals),
+    // which also includes the effect of the exchange rate.
+    if (cur !== "EUR" && p.hasPrice) {
+        const eur = line("",
+            `${formatMoney(p.valueEur, "EUR")} · ${formatPnl(p.unrealisedPnlEur, "EUR")} in EUR`);
+        eur.children[1].className = "muted";
+        li.append(eur);
     }
-    if (Math.abs(p.realisedPnlEur) > 0.005) {
-        const r = line("Realised", formatPnl(p.realisedPnlEur, "EUR"), pnlClass(p.realisedPnlEur));
+    if (Math.abs(p.realisedPnl) > 0.005) {
+        const r = realised();
         r.children[0].className = "muted";
         li.append(r);
     }
@@ -480,7 +504,8 @@ async function renderPortfolio() {
     document.getElementById("total-value").textContent = formatMoney(t.valueEur, "EUR");
     document.getElementById("total-invested").textContent = formatMoney(t.investedEur, "EUR");
     setPnl(document.getElementById("total-unrealised"), t.unrealisedPnlEur, t.investedEur);
-    setPnl(document.getElementById("total-realised"), t.realisedPnlEur, 0);
+    // Realised % = of what the sold lots cost (FIFO), not of the current investment.
+    setPnl(document.getElementById("total-realised"), t.realisedPnlEur, t.realisedCostEur);
     totalsEl.hidden = data.positions.length === 0;
 
     // Biggest positions first.
@@ -512,6 +537,7 @@ document.getElementById("mode-badge").textContent = USE_MOCK ? "MOCK DATA" : "ES
 document.getElementById("date").value = today();
 document.getElementById("date").max = today();
 assetTypeEl.addEventListener("change", onAssetTypeChange);
+currencyEl.addEventListener("change", updateFeeUnit);
 symbolEl.addEventListener("input", onSymbolInput);
 symbolEl.addEventListener("blur", hideSuggestions);
 form.addEventListener("submit", onSubmit);

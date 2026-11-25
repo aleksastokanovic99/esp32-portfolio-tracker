@@ -6,6 +6,8 @@
 //   - SELL : consumes lots from the FRONT (oldest first); a lot can be
 //            consumed partially. For each consumed part:
 //              realised PnL += (sell_price - lot_price) * consumed_qty
+//   - fees : a buy's commission is added to its lot's cost; a sell's
+//            commission is subtracted from the realised PnL
 //   - avg buy price  = weighted average of the REMAINING lots (display only)
 //   - invested       = cost of the remaining lots
 //   - unrealised PnL = market value - invested
@@ -43,9 +45,14 @@ public:
     // Records a trade. `usdPerEur` is the EUR/USD rate on the trade date
     // (how many USD one EUR bought). It is required for USD positions and
     // ignored for EUR positions.
+    // `fee` is the broker commission for the whole trade, in the position's
+    // currency (optional, >= 0):
+    //   buy  : added to the lot's cost  -> lot price = price + fee / qty
+    //          (the same "avg price incl. commissions" brokers like IBKR show)
+    //   sell : subtracted from the realised PnL (net result of the sale)
     // Returns false for invalid input, or (sell) if qty > held quantity.
-    bool buy(double qty, double price, double usdPerEur);
-    bool sell(double qty, double price, double usdPerEur);
+    bool buy(double qty, double price, double usdPerEur, double fee = 0.0);
+    bool sell(double qty, double price, double usdPerEur, double fee = 0.0);
 
     void setCurrentPrice(double price) { currentPrice_ = price; }
 
@@ -99,8 +106,9 @@ public:
     // Creates the position if it does not exist yet.
     // Fails if the id already exists with a different currency.
     bool buy(const std::string& id, Currency currency, double qty, double price,
-             double usdPerEur);
-    bool sell(const std::string& id, double qty, double price, double usdPerEur);
+             double usdPerEur, double fee = 0.0);
+    bool sell(const std::string& id, double qty, double price, double usdPerEur,
+              double fee = 0.0);
 
     // Returns false if we don't hold this id.
     bool setCurrentPrice(const std::string& id, double price);
