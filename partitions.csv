@@ -1,0 +1,27 @@
+# Flash layout for the 4 MB ESP32 (used via board_build.partitions in platformio.ini).
+#
+# Two equal app slots make OTA (over-the-air) updates possible: a new firmware
+# is written into the slot that is NOT running, and only after it arrived
+# completely does "otadata" switch the board over to it.
+#
+# The file system holds the web UI (~35 KB) and trades.json. It is formatted
+# as LittleFS; the name "spiffs" is kept because that is the partition label
+# the LittleFS library looks for by default.
+#
+# Offsets must follow each other without gaps; app partitions must start on
+# a 64 KB (0x10000) boundary. Total must not exceed 4 MB (0x400000).
+#
+#   nvs       20 KB    settings (used by the WiFi library)
+#   otadata    8 KB    which app slot to boot
+#   app0    1.75 MB    firmware slot A
+#   app1    1.75 MB    firmware slot B (OTA)
+#   spiffs   384 KB    file system (LittleFS)
+#   coredump  64 KB    crash dump for debugging
+#
+# Name,   Type, SubType,  Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xE000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x1C0000,
+app1,     app,  ota_1,    0x1D0000, 0x1C0000,
+spiffs,   data, spiffs,   0x390000, 0x60000,
+coredump, data, coredump, 0x3F0000, 0x10000,
