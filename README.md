@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 
 ## Roadmap
 - [x] **v0** – project setup, "Hello display"
-- [ ] **v1** – WiFi + live BTC price (CoinGecko API)
+- [x] **v1** – WiFi + live BTC price (CoinGecko API)
 - [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
 - [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
   - [x] trade ledger: portfolio is rebuilt by replaying trades in date order
