@@ -36,6 +36,10 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
   - [x] EUR cost basis using the historical EUR/USD rate on each trade date
   - [x] fetch the historical rate from Frankfurter when a trade is added
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone
+  - [x] the page and the read-only API are served by the board at http://portfolio.local
+  - [x] trades are added / deleted on the board (validated, saved safely to flash)
+  - [ ] symbol search through the board
+  - [ ] backup (export / import) of the trades
   - [ ] the web "Hide" button also masks the amounts on the board's display
 - [x] **v5** – multi-screen UI with touch navigation
 - [ ] **v6** – polish: WiFi setup portal, error handling, screenshots

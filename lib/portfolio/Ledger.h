@@ -38,3 +38,6 @@ bool buildPortfolio(const std::vector<Trade>& trades, Portfolio& portfolio,
 // Used to reject the request before anything is changed.
 bool canAddTrade(const std::vector<Trade>& trades, const Trade& trade, std::string& error);
 bool canDeleteTrade(const std::vector<Trade>& trades, int id, std::string& error);
+
+// Id for a new trade: one more than the highest id so far (1 for the first).
+int nextTradeId(const std::vector<Trade>& trades);

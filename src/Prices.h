@@ -32,7 +32,13 @@ struct Holdings {
     std::vector<std::string> euSymbols;              // with suffix, e.g. "VWCE.DE"
 };
 
+// Can be called again later (trades added/deleted): sources whose list
+// changed fetch on the next update().
 void setHoldings(const Holdings& holdings);
+
+// EUR/USD rate (USD per 1 EUR) on a past date, "YYYY-MM-DD" (Frankfurter).
+// Needed when a USD trade is added. Blocks for one HTTPS request.
+bool usdPerEurOn(const std::string& date, double& rate, String& error);
 
 // Fetches from the first source that is due. Returns true if one was run.
 bool update(uint32_t nowMs);

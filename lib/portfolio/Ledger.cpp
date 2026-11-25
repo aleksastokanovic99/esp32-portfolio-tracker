@@ -91,3 +91,9 @@ bool canDeleteTrade(const std::vector<Trade>& trades, int id, std::string& error
     }
     return true;
 }
+
+int nextTradeId(const std::vector<Trade>& trades) {
+    int highest = 0;
+    for (const Trade& t : trades) highest = std::max(highest, t.id);
+    return highest + 1;
+}

@@ -1,10 +1,10 @@
-// Converts the trade list between JSON text and C++ Trade structs.
-// Same JSON format as the REST API (see web/app.js), so the ESP32 can
-// store exactly what the phone sends.
+// Converts trades between JSON text and C++ Trade structs.
+// Same JSON format as the REST API (see web/app.js), so the board stores
+// exactly what the phone sends - and the PC dev server can read it too.
 //
-// Note on precision: ArduinoJson stores numbers with up to ~7 significant
-// digits as float to save RAM (61193.12 -> 61193.117). That is a relative
-// error of ~1e-7, invisible when values are shown with 2 decimals.
+// Precision: ArduinoJson reads decimals with up to ~7 significant digits as
+// float (61193.12 -> 61193.117 in memory) but writes them back as the same
+// text, so saving the file again and again never changes the numbers.
 
 #pragma once
 
@@ -13,6 +13,18 @@
 
 #include "Ledger.h"
 
-// Parses a JSON array of trades. Returns false and describes the problem
-// in `error` if the JSON or any trade in it is invalid.
+// Parses a JSON array of trades (the content of trades.json). Returns false
+// and describes the problem in `error` if the JSON or any trade is invalid.
 bool parseTrades(const char* json, std::vector<Trade>& trades, std::string& error);
+
+// Parses ONE trade sent by the phone (POST /api/trades). Stricter than
+// parseTrades, because it comes from outside: string lengths are limited.
+// The id is ignored (the board assigns it); usdPerEur is ignored too (the
+// board looks up the rate of the trade date itself).
+bool parseNewTrade(const char* json, Trade& trade, std::string& error);
+
+// The opposite of parseTrades: the content of trades.json.
+std::string serializeTrades(const std::vector<Trade>& trades);
+
+// One trade as a JSON object (the response to POST /api/trades).
+std::string tradeToJson(const Trade& trade);

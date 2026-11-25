@@ -62,8 +62,111 @@ static void test_parse_errors() {
     EXPECT_TRUE(error == "trade #8: fee can't be negative");
 }
 
+static void test_parse_rejects_bad_values() {
+    std::printf("test_parse_rejects_bad_values\n");
+    std::vector<Trade> trades;
+    std::string error;
+    auto one = [](const char* fields) {
+        return std::string(R"([{"id":3,"side":"BUY","assetType":"STOCK","symbol":"A",)"
+                           R"("priceId":"A","currency":"EUR",)") + fields + "}]";
+    };
+    EXPECT_TRUE(!parseTrades(one(R"("qty":0,"price":1,"date":"2026-01-01")").c_str(), trades, error));
+    EXPECT_TRUE(error == "trade #3: qty must be > 0");
+    EXPECT_TRUE(!parseTrades(one(R"("qty":1,"price":-5,"date":"2026-01-01")").c_str(), trades, error));
+    EXPECT_TRUE(error == "trade #3: price must be > 0");
+    EXPECT_TRUE(!parseTrades(one(R"("qty":1,"price":1,"date":"2026-13-01")").c_str(), trades, error));
+    EXPECT_TRUE(error == "trade #3: date must be YYYY-MM-DD");
+    EXPECT_TRUE(!parseTrades(one(R"("qty":1,"price":1,"date":"01.01.2026")").c_str(), trades, error));
+    EXPECT_TRUE(error == "trade #3: date must be YYYY-MM-DD");
+}
+
+// What the phone sends: no id, no usdPerEur (the board adds both).
+static void test_parse_new_trade() {
+    std::printf("test_parse_new_trade\n");
+    Trade t;
+    std::string error;
+    const char* json = R"({"id":99,"side":"SELL","assetType":"CRYPTO","symbol":"BTC",
+        "name":"Bitcoin","priceId":"bitcoin","qty":0.05,"price":61193.12,"currency":"USD",
+        "date":"2026-11-24","fee":2,"usdPerEur":5})";
+    EXPECT_TRUE(parseNewTrade(json, t, error));
+    EXPECT_TRUE(t.id == 0);            // the client doesn't choose the id
+    EXPECT_NEAR(t.usdPerEur, 0);       // nor the exchange rate
+    EXPECT_TRUE(t.side == Side::SELL && t.assetType == AssetType::CRYPTO);
+    EXPECT_NEAR(t.price, 61193.12);
+    EXPECT_NEAR(t.fee, 2);
+
+    EXPECT_TRUE(!parseNewTrade("[]", t, error));
+    EXPECT_TRUE(error == "expected a trade object");
+    EXPECT_TRUE(!parseNewTrade("{", t, error));
+    EXPECT_TRUE(error.find("invalid JSON") == 0);
+    EXPECT_TRUE(!parseNewTrade(R"({"side":"BUY","assetType":"STOCK","symbol":"A",
+        "priceId":"A","qty":1,"price":1,"currency":"GBP","date":"2026-01-01"})", t, error));
+    EXPECT_TRUE(error == "invalid currency");
+
+    std::string longName(150, 'x');
+    std::string tooLong = R"({"side":"BUY","assetType":"STOCK","symbol":"A","priceId":"A",)"
+                          R"("qty":1,"price":1,"currency":"EUR","date":"2026-01-01","name":")" +
+                          longName + "\"}";
+    EXPECT_TRUE(!parseNewTrade(tooLong.c_str(), t, error));
+    EXPECT_TRUE(error == "symbol, priceId or name is too long");
+}
+
+// serializeTrades -> parseTrades gives back the same trades, and saving
+// again writes the same text (numbers never drift: 61193.12 stays 61193.12).
+static void test_serialize_round_trip() {
+    std::printf("test_serialize_round_trip\n");
+    const char* json = R"([
+        {"id":1,"side":"BUY","assetType":"CRYPTO","symbol":"BTC","name":"Bitcoin",
+         "priceId":"bitcoin","qty":0.0123,"price":61193.12,"currency":"USD",
+         "date":"2026-11-20","usdPerEur":1.0832,"fee":1.5},
+        {"id":4,"side":"SELL","assetType":"GOLD","symbol":"XAU","name":"Gold \"oz\"",
+         "priceId":"XAU","qty":10,"price":3400,"currency":"EUR","date":"2026-11-21"}
+    ])";
+    std::vector<Trade> first, second;
+    std::string error;
+    EXPECT_TRUE(parseTrades(json, first, error));
+    std::string saved = serializeTrades(first);
+    EXPECT_TRUE(parseTrades(saved.c_str(), second, error));
+    EXPECT_TRUE(second.size() == 2);
+
+    const Trade& a = second[0];
+    EXPECT_TRUE(a.id == 1 && a.priceId == "bitcoin" && a.name == "Bitcoin");
+    EXPECT_NEAR(a.price, 61193.12);
+    EXPECT_NEAR(a.qty, 0.0123);
+    EXPECT_NEAR(a.usdPerEur, 1.0832);
+    EXPECT_NEAR(a.fee, 1.5);
+    const Trade& b = second[1];
+    EXPECT_TRUE(b.id == 4 && b.side == Side::SELL && b.assetType == AssetType::GOLD);
+    EXPECT_TRUE(b.name == "Gold \"oz\"");  // quotes are escaped and come back
+    EXPECT_TRUE(b.currency == Currency::EUR && b.date == "2026-11-21");
+    // EUR trades don't need a rate, so none is written.
+    EXPECT_TRUE(saved.find("usdPerEur") == saved.rfind("usdPerEur"));
+
+    EXPECT_TRUE(serializeTrades(second) == saved);
+    EXPECT_TRUE(saved.find("\"price\":61193.12,") != std::string::npos);
+
+    EXPECT_TRUE(serializeTrades({}) == "[]");
+    EXPECT_TRUE(tradeToJson(a).find("\"price\":61193.12") != std::string::npos);
+}
+
+static void test_next_trade_id() {
+    std::printf("test_next_trade_id\n");
+    std::vector<Trade> trades;
+    EXPECT_TRUE(nextTradeId(trades) == 1);
+    Trade t;
+    t.id = 7;
+    trades.push_back(t);
+    t.id = 3;
+    trades.push_back(t);
+    EXPECT_TRUE(nextTradeId(trades) == 8);
+}
+
 int main() {
     test_parse_valid_trades();
     test_parse_errors();
+    test_parse_rejects_bad_values();
+    test_parse_new_trade();
+    test_serialize_round_trip();
+    test_next_trade_id();
     return reportResults();
 }

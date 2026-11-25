@@ -2,7 +2,19 @@
 
 #include <ArduinoJson.h>
 
+#include <cctype>
 #include <cstring>
+
+// "YYYY-MM-DD" with digits in the right places and a plausible month/day.
+static bool isValidDate(const std::string& d) {
+    if (d.size() != 10 || d[4] != '-' || d[7] != '-') return false;
+    for (size_t i : {0, 1, 2, 3, 5, 6, 8, 9}) {
+        if (!std::isdigit(static_cast<unsigned char>(d[i]))) return false;
+    }
+    int month = std::stoi(d.substr(5, 2));
+    int day = std::stoi(d.substr(8, 2));
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
 
 // Reads one trade object. Returns an error message, or "" on success.
 static std::string parseTrade(JsonObjectConst obj, Trade& t) {
@@ -34,8 +46,10 @@ static std::string parseTrade(JsonObjectConst obj, Trade& t) {
     t.fee = obj["fee"] | 0.0;               // optional, older trades have none
 
     if (t.symbol.empty() || t.priceId.empty()) return "symbol and priceId are required";
-    if (t.date.size() != 10) return "date must be YYYY-MM-DD";
-    if (t.fee < 0.0) return "fee can't be negative";
+    if (!isValidDate(t.date)) return "date must be YYYY-MM-DD";
+    if (!(t.qty > 0.0)) return "qty must be > 0";      // !(x > 0) also catches NaN
+    if (!(t.price > 0.0)) return "price must be > 0";
+    if (!(t.fee >= 0.0)) return "fee can't be negative";
     return "";
 }
 
@@ -64,4 +78,65 @@ bool parseTrades(const char* json, std::vector<Trade>& trades, std::string& erro
     trades = result;
     error.clear();
     return true;
+}
+
+bool parseNewTrade(const char* json, Trade& trade, std::string& error) {
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, json);
+    if (err) {
+        error = std::string("invalid JSON: ") + err.c_str();
+        return false;
+    }
+    if (!doc.is<JsonObjectConst>()) {
+        error = "expected a trade object";
+        return false;
+    }
+    Trade t;
+    error = parseTrade(doc.as<JsonObjectConst>(), t);
+    if (!error.empty()) return false;
+
+    // Limits keep a buggy or hostile client from filling the flash.
+    if (t.symbol.size() > 20 || t.priceId.size() > 60 || t.name.size() > 100) {
+        error = "symbol, priceId or name is too long";
+        return false;
+    }
+    t.id = 0;           // assigned by the board
+    t.usdPerEur = 0.0;  // looked up by the board for the trade date
+    trade = t;
+    return true;
+}
+
+// The inverse of parseTrade.
+static void writeTrade(JsonObject o, const Trade& t) {
+    o["id"] = t.id;
+    o["side"] = t.side == Side::BUY ? "BUY" : "SELL";
+    o["assetType"] = t.assetType == AssetType::CRYPTO ? "CRYPTO"
+                     : t.assetType == AssetType::GOLD ? "GOLD"
+                                                      : "STOCK";
+    o["symbol"] = t.symbol;
+    o["name"] = t.name;
+    o["priceId"] = t.priceId;
+    o["qty"] = t.qty;
+    o["price"] = t.price;
+    o["currency"] = t.currency == Currency::USD ? "USD" : "EUR";
+    o["date"] = t.date;
+    if (t.usdPerEur > 0.0) o["usdPerEur"] = t.usdPerEur;  // only USD trades need it
+    o["fee"] = t.fee;
+}
+
+std::string serializeTrades(const std::vector<Trade>& trades) {
+    JsonDocument doc;
+    JsonArray array = doc.to<JsonArray>();
+    for (const Trade& t : trades) writeTrade(array.add<JsonObject>(), t);
+    std::string text;
+    serializeJson(doc, text);
+    return text;
+}
+
+std::string tradeToJson(const Trade& trade) {
+    JsonDocument doc;
+    writeTrade(doc.to<JsonObject>(), trade);
+    std::string text;
+    serializeJson(doc, text);
+    return text;
 }

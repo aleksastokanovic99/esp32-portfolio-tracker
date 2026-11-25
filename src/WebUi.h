@@ -12,7 +12,10 @@
 // Also announces the board as http://portfolio.local (mDNS), so the phone
 // doesn't need the IP address.
 //
-// v4.1: read-only - GET /api/trades and GET /api/portfolio.
+//   GET    /api/trades        list of trades
+//   POST   /api/trades        add a trade -> 201 + the saved trade (with id)
+//   DELETE /api/trades/{id}   delete a trade -> 204
+//   GET    /api/portfolio     positions + totals with the current prices
 
 #pragma once
 
@@ -20,10 +23,19 @@
 
 namespace webui {
 
-// What the API returns comes from main.cpp, which owns the data.
+// Answer of a handler: JSON for success (2xx), a plain-text message for
+// errors (the web page shows it as is).
+struct Reply {
+    int status;
+    String body;
+};
+
+// What the API does comes from main.cpp, which owns the data.
 struct Api {
-    String (*tradesJson)();     // GET /api/trades
-    String (*portfolioJson)();  // GET /api/portfolio
+    String (*tradesJson)();                 // GET /api/trades
+    String (*portfolioJson)();              // GET /api/portfolio
+    Reply (*addTrade)(const String& json);  // POST /api/trades
+    Reply (*deleteTrade)(int id);           // DELETE /api/trades/{id}
 };
 
 void begin(const Api& api);

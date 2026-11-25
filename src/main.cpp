@@ -14,7 +14,7 @@
 //
 // loop() never waits with delay(): it runs thousands of times per second and
 // only checks "is there something to do?". That keeps the board responsive
-// (taps are noticed quickly; the web server will be added to the same loop).
+// (taps are noticed quickly, the web server answers the phone).
 
 #include <Arduino.h>
 
@@ -33,6 +33,7 @@
 #include "Screen.h"
 #include "TimeSync.h"
 #include "Touch.h"
+#include "TradeJson.h"
 #include "TradeStore.h"
 #include "Valuation.h"
 #include "WebUi.h"
@@ -42,19 +43,17 @@
 // Trades and portfolio
 // ---------------------------------------------------------------------------
 
+static std::vector<Trade> trades;                // what /trades.json holds
 static Portfolio basePortfolio;                  // trades replayed, no prices yet
 static std::map<std::string, AssetInfo> assets;  // priceId -> symbol, name, type
 static String tradesError;                       // "" = trades loaded fine
 static std::vector<std::string> missingPrices;   // symbols of open positions without a price
 
-// Loads /trades.json, replays it (same lib/portfolio code as the PC tests and
-// portfolio_cli) and tells the Prices module which positions need a price.
-static void loadTrades() {
-    std::vector<Trade> trades;
-    if (!tradestore::begin(tradesError) || !tradestore::load(trades, tradesError)) {
-        Serial.println("Trades: " + tradesError);
-        return;
-    }
+// Replays `trades` (same lib/portfolio code as the PC tests and portfolio_cli)
+// and tells the Prices module which positions need a price. Called at boot
+// and after every add/delete from the phone.
+static void replayTrades() {
+    basePortfolio = Portfolio();
     std::string error;
     if (!buildPortfolio(trades, basePortfolio, error)) {
         tradesError = String("trades: ") + error.c_str();
@@ -78,8 +77,17 @@ static void loadTrades() {
         // GOLD: the gold price is always fetched (it is also a market row).
     }
     prices::setHoldings(holdings);
-    Serial.printf("Trades: %u loaded, %u position(s)\n", (unsigned)trades.size(),
+    Serial.printf("Trades: %u, %u position(s)\n", (unsigned)trades.size(),
                   (unsigned)basePortfolio.positions().size());
+}
+
+// Mounts the file system and reads /trades.json.
+static void loadTrades() {
+    if (!tradestore::begin(tradesError) || !tradestore::load(trades, tradesError)) {
+        Serial.println("Trades: " + tradesError);
+        return;
+    }
+    replayTrades();
 }
 
 // Latest results, computed after every new price and drawn on the current page.
@@ -216,6 +224,18 @@ static void showProblems() {
     setMessage(webAddress(), screen::Message::INFO);
 }
 
+// Recomputes the portfolio with the latest prices and redraws the screen.
+// After a new price, and after a trade was added or deleted.
+static void refreshScreen() {
+    computePortfolio();
+    if (currentPage >= pageCount()) {  // a position disappeared -> fewer pages
+        currentPage = 0;
+        screen::showOverviewPage();
+    }
+    drawCurrentPage();
+    showProblems();
+}
+
 // ---------------------------------------------------------------------------
 // Web API (served by WebUi; the data lives here)
 // ---------------------------------------------------------------------------
@@ -234,6 +254,89 @@ static String apiPortfolio() {
         return errorJson("Prices are still loading - try again in a few seconds.").c_str();
     }
     return portfolioToJson(pricedPortfolio, assets, prices::usdPerEur()).c_str();
+}
+
+// Today's date in UTC as "YYYY-MM-DD", or "" before the clock is synced.
+static std::string todayUtc() {
+    if (!timesync::isSynced()) return "";
+    time_t t = static_cast<time_t>(timesync::nowUtc());
+    struct tm parts;
+    gmtime_r(&t, &parts);
+    char text[11];
+    strftime(text, sizeof(text), "%Y-%m-%d", &parts);
+    return text;
+}
+
+// Saves the new trade list and makes it the current one: replays it,
+// updates which prices are fetched and redraws the screen.
+static bool commitTrades(const std::vector<Trade>& updated, String& error) {
+    if (!tradestore::save(updated, error)) return false;
+    trades = updated;
+    replayTrades();
+    refreshScreen();
+    return true;
+}
+
+// Never trust data from a client: the board checks everything itself, with
+// the same lib/portfolio rules as the dev server (e.g. no overselling).
+static webui::Reply apiAddTrade(const String& json) {
+    if (!tradesError.isEmpty()) {
+        // Writing now would overwrite a trades.json the board couldn't read.
+        return {409, "The board couldn't load its trades (" + tradesError + ") - fix that first."};
+    }
+    Trade trade;
+    std::string error;
+    if (!parseNewTrade(json.c_str(), trade, error)) {
+        return {400, error.c_str()};
+    }
+    std::string today = todayUtc();
+    if (!today.empty() && trade.date > today) {
+        return {400, "date is in the future"};
+    }
+    // USD trades need the EUR/USD rate of their date (for the EUR totals).
+    if (trade.currency == Currency::USD) {
+        String fxError;
+        if (!prices::usdPerEurOn(trade.date, trade.usdPerEur, fxError)) {
+            return {502, String("Could not get the EUR/USD rate for ") + trade.date.c_str() +
+                             ": " + fxError};
+        }
+    }
+    trade.id = nextTradeId(trades);
+
+    // Would the portfolio still be valid with this trade? (e.g. no overselling)
+    if (!canAddTrade(trades, trade, error)) {
+        return {400, error.c_str()};
+    }
+    std::vector<Trade> updated = trades;
+    updated.push_back(trade);
+    String saveError;
+    if (!commitTrades(updated, saveError)) {
+        return {500, "Could not save: " + saveError};
+    }
+    Serial.printf("Trade #%d added: %s\n", trade.id, trade.symbol.c_str());
+    return {201, tradeToJson(trade).c_str()};
+}
+
+static webui::Reply apiDeleteTrade(int id) {
+    if (!tradesError.isEmpty()) {
+        return {409, "The board couldn't load its trades (" + tradesError + ") - fix that first."};
+    }
+    std::string error;
+    // Would the portfolio still be valid without it? (a later sell may need this buy)
+    if (!canDeleteTrade(trades, id, error)) {
+        int status = error == "trade not found" ? 404 : 400;
+        return {status, error.c_str()};
+    }
+    std::vector<Trade> updated;
+    for (const Trade& t : trades) {
+        if (t.id != id) updated.push_back(t);
+    }
+    String saveError;
+    if (!commitTrades(updated, saveError)) {
+        return {500, "Could not save: " + saveError};
+    }
+    Serial.printf("Trade #%d deleted\n", id);
+    return {204, ""};
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +375,7 @@ void setup() {
     }
     wifi::begin();
     timesync::begin();
-    webui::begin({apiTrades, apiPortfolio});
+    webui::begin({apiTrades, apiPortfolio, apiAddTrade, apiDeleteTrade});
 }
 
 void loop() {
@@ -317,12 +420,6 @@ void loop() {
 
     // --- Prices: at most one source per pass; recompute and redraw after each ---
     if (prices::update(now)) {
-        computePortfolio();
-        if (currentPage >= pageCount()) {  // a position disappeared -> fewer pages
-            currentPage = 0;
-            screen::showOverviewPage();
-        }
-        drawCurrentPage();
-        showProblems();
+        refreshScreen();
     }
 }

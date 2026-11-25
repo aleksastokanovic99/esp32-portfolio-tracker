@@ -228,7 +228,29 @@ static bool isDue(const Feed& f, uint32_t now) {
     return isSessionOpen(f.session) || f.lastAttemptWhileOpen;
 }
 
+bool usdPerEurOn(const std::string& date, double& rate, String& error) {
+    // For weekends/holidays Frankfurter returns the last working day's rate.
+    String url = String("https://api.frankfurter.dev/v1/") + date.c_str() + "?base=EUR&symbols=USD";
+    String body;
+    if (!httpsGet(url.c_str(), body, error)) {
+        return false;
+    }
+    std::string rateDate;
+    if (!parseFrankfurterRate(body.c_str(), "USD", rate, rateDate)) {
+        error = unexpectedResponse(body);
+        return false;
+    }
+    Serial.printf("EUR/USD on %s: %.4f (rate date %s)\n", date.c_str(), rate, rateDate.c_str());
+    return true;
+}
+
 void setHoldings(const Holdings& h) {
+    // A new position (trade added from the phone) should get its price right
+    // away, not at the next regular refresh - which for a closed market could
+    // be tomorrow. So a source whose list changed fetches on the next update().
+    if (h.cryptoIds != holdings.cryptoIds) feeds[1].attempted = false;
+    if (h.usSymbols != holdings.usSymbols) twelveData.attempted = false;
+    if (h.euSymbols != holdings.euSymbols) feeds[4].attempted = false;
     holdings = h;
     // Twelve Data: 800 credits/day, 1 credit per symbol per call. Spread the
     // calls over the 6.5 h session so a day stays under ~700 credits.
