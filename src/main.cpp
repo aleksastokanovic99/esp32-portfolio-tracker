@@ -6,14 +6,17 @@
 //   TradeStore      - trades in the flash file system (LittleFS)
 //   Prices          - which prices to fetch, from where and when
 //   lib/portfolio   - portfolio logic: FIFO, PnL, EUR (unit-tested on the PC)
-//   Screen          - draws on the display
+//   lib/display     - text of the position pages (unit-tested on the PC)
+//   Touch           - taps on the screen (tap = next page)
+//   Screen          - draws the pages on the display
 //
 // loop() never waits with delay(): it runs thousands of times per second and
 // only checks "is there something to do?". That keeps the board responsive
-// (touch and the web server will be added to the same loop later).
+// (taps are noticed quickly; the web server will be added to the same loop).
 
 #include <Arduino.h>
 
+#include <algorithm>
 #include <ctime>
 #include <map>
 #include <string>
@@ -22,9 +25,11 @@
 #include "Ledger.h"
 #include "MarketHours.h"
 #include "NumberFormat.h"
+#include "PositionList.h"
 #include "Prices.h"
 #include "Screen.h"
 #include "TimeSync.h"
+#include "Touch.h"
 #include "TradeStore.h"
 #include "Valuation.h"
 #include "WifiConnection.h"
@@ -73,8 +78,14 @@ static void loadTrades() {
                   (unsigned)basePortfolio.positions().size());
 }
 
-// Applies the latest prices to a copy of the portfolio and shows the totals.
-static void showPortfolio() {
+// Latest results, computed after every new price and drawn on the current page.
+static bool hasTotals = false;
+static screen::Totals totals;
+static std::vector<PositionLine> positionLines;  // open positions, best % first
+
+// Applies the latest prices to a copy of the portfolio and computes the
+// totals (EUR) and the position lines (each in its own currency).
+static void computePortfolio() {
     if (!tradesError.isEmpty() || prices::usdPerEur() <= 0.0) {
         return;  // totals in EUR need today's EUR/USD rate
     }
@@ -85,17 +96,19 @@ static void showPortfolio() {
     missingPrices.clear();
     for (const std::string& id : missing) missingPrices.push_back(assets[id].symbol);
 
-    screen::Totals t;
-    t.investedEur = portfolio.totalInvestedEur();
-    t.valueEur = portfolio.totalValueEur();
-    t.unrealisedEur = portfolio.totalUnrealisedPnlEur();
-    t.unrealisedPercent = t.investedEur > 0.0 ? t.unrealisedEur / t.investedEur * 100.0 : 0.0;
-    t.realisedEur = portfolio.totalRealisedPnlEur();
+    totals.investedEur = portfolio.totalInvestedEur();
+    totals.valueEur = portfolio.totalValueEur();
+    totals.unrealisedEur = portfolio.totalUnrealisedPnlEur();
+    totals.unrealisedPercent =
+        totals.investedEur > 0.0 ? totals.unrealisedEur / totals.investedEur * 100.0 : 0.0;
+    totals.realisedEur = portfolio.totalRealisedPnlEur();
     // Realised % is measured against the cost of what was sold (FIFO lots).
     double soldCost = portfolio.totalRealisedCostEur();
-    t.hasRealisedPercent = soldCost > 0.0;
-    t.realisedPercent = t.hasRealisedPercent ? t.realisedEur / soldCost * 100.0 : 0.0;
-    screen::showTotals(t);
+    totals.hasRealisedPercent = soldCost > 0.0;
+    totals.realisedPercent = totals.hasRealisedPercent ? totals.realisedEur / soldCost * 100.0 : 0.0;
+    hasTotals = true;
+
+    positionLines = buildPositionLines(portfolio, assets);
 }
 
 static void showMarket() {
@@ -111,6 +124,43 @@ static void showMarket() {
         screen::showMarketValue(screen::MarketRow::SPY,
                                 String("$") + formatNumber(prices::spyUsd(), 0).c_str());
     }
+}
+
+// ---------------------------------------------------------------------------
+// Pages: 0 = overview, 1..n = positions (4 per page). A tap shows the next
+// page; after the last one it wraps around to the overview.
+// ---------------------------------------------------------------------------
+
+static int currentPage = 0;
+
+static int positionsPageCount() {
+    const int perPage = screen::kPositionsPerPage;
+    return (static_cast<int>(positionLines.size()) + perPage - 1) / perPage;
+}
+
+static int pageCount() {
+    return 1 + positionsPageCount();
+}
+
+// Draws the current page with the latest data. Values that didn't change
+// are not repainted (Screen remembers what it shows).
+static void drawCurrentPage() {
+    if (currentPage == 0) {
+        showMarket();
+        if (hasTotals) screen::showTotals(totals);
+        return;
+    }
+    const int perPage = screen::kPositionsPerPage;
+    int first = (currentPage - 1) * perPage;
+    int last = std::min(first + perPage, static_cast<int>(positionLines.size()));
+    std::vector<PositionLine> onPage(positionLines.begin() + first, positionLines.begin() + last);
+    screen::showPositionsPage(currentPage - 1, positionsPageCount(), onPage);
+}
+
+static void nextPage() {
+    currentPage = (currentPage + 1) % pageCount();
+    if (currentPage == 0) screen::showOverviewPage();  // static labels first
+    drawCurrentPage();
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +232,7 @@ void setup() {
     Serial.println("Portfolio Tracker - boot");
 
     screen::begin();
+    touch::begin();
     loadTrades();
     if (!tradesError.isEmpty()) {
         setMessage(tradesError, screen::Message::ERROR);
@@ -194,6 +245,11 @@ void setup() {
 
 void loop() {
     uint32_t now = millis();
+
+    // --- Touch: works with or without WiFi ---
+    if (touch::tapped(now)) {
+        nextPage();
+    }
 
     // --- WiFi state: react only when it changes ---
     bool connected = wifi::isConnected();
@@ -224,10 +280,14 @@ void loop() {
         logTime();
     }
 
-    // --- Prices: at most one source per pass; redraw after each ---
+    // --- Prices: at most one source per pass; recompute and redraw after each ---
     if (prices::update(now)) {
-        showMarket();
-        showPortfolio();
+        computePortfolio();
+        if (currentPage >= pageCount()) {  // a position disappeared -> fewer pages
+            currentPage = 0;
+            screen::showOverviewPage();
+        }
+        drawCurrentPage();
         showProblems();
     }
 }

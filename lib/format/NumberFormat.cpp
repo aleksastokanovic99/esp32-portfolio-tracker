@@ -45,3 +45,17 @@ std::string formatSigned(double value, int decimals) {
 std::string formatPercent(double percent, int decimals) {
     return formatSigned(percent, decimals) + "%";
 }
+
+std::string formatPrice(double price) {
+    double size = std::fabs(price);
+    int decimals = size >= 1000.0 ? 0 : size >= 1.0 ? 2 : 4;
+    return formatNumber(price, decimals);
+}
+
+std::string formatQuantity(double quantity) {
+    std::string text = formatNumber(quantity, 6);
+    if (text.find('.') == std::string::npos) return text;
+    while (text.back() == '0') text.pop_back();   // 0.015000 -> 0.015
+    if (text.back() == '.') text.pop_back();      // 2.       -> 2
+    return text;
+}
