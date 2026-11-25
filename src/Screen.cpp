@@ -119,12 +119,15 @@ void showMarketValue(MarketRow row, const String& text) {
 
 void showTotals(const Totals& t) {
     if (shownPage != Page::OVERVIEW) return;
-    drawValue(portfolio[INVESTED], formatNumber(t.investedEur, 0).c_str(), TFT_WHITE);
+    // Hidden (web "Hide" button): amounts become ****, percentages and colors stay.
+    auto amount = [&t](const std::string& text) { return t.hideAmounts ? kHiddenAmount : text; };
+    drawValue(portfolio[INVESTED], amount(formatNumber(t.investedEur, 0)).c_str(), TFT_WHITE);
     // Value is green above what was invested, red below (same as the unrealised PnL).
-    drawValue(portfolio[VALUE], formatNumber(t.valueEur, 0).c_str(), pnlColor(t.unrealisedEur));
-    drawValue(portfolio[UNREALISED], formatSigned(t.unrealisedEur, 0).c_str(),
+    drawValue(portfolio[VALUE], amount(formatNumber(t.valueEur, 0)).c_str(),
+              pnlColor(t.unrealisedEur));
+    drawValue(portfolio[UNREALISED], amount(formatSigned(t.unrealisedEur, 0)).c_str(),
               pnlColor(t.unrealisedEur), formatPercent(t.unrealisedPercent, 0).c_str());
-    drawValue(portfolio[REALISED], formatSigned(t.realisedEur, 0).c_str(),
+    drawValue(portfolio[REALISED], amount(formatSigned(t.realisedEur, 0)).c_str(),
               pnlColor(t.realisedEur),
               t.hasRealisedPercent ? formatPercent(t.realisedPercent, 0).c_str() : "");
 }

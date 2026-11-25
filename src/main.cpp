@@ -48,12 +48,14 @@ static std::vector<Trade> trades;                // what /trades.json holds
 static Portfolio basePortfolio;                  // trades replayed, no prices yet
 static std::map<std::string, AssetInfo> assets;  // priceId -> symbol, name, type
 static String tradesError;                       // "" = trades loaded fine
+static Settings settings;                        // from /settings.json (phone)
 static std::vector<std::string> missingPrices;   // symbols of open positions without a price
 
 // Replays `trades` (same lib/portfolio code as the PC tests and portfolio_cli)
 // and tells the Prices module which positions need a price. Called at boot
-// and after every add/delete from the phone.
+// and after every add/delete/import from the phone.
 static void replayTrades() {
+    tradesError = "";  // an import can replace a trades.json the board couldn't read
     basePortfolio = Portfolio();
     std::string error;
     if (!buildPortfolio(trades, basePortfolio, error)) {
@@ -82,9 +84,14 @@ static void replayTrades() {
                   (unsigned)basePortfolio.positions().size());
 }
 
-// Mounts the file system and reads /trades.json.
+// Mounts the file system and reads /settings.json and /trades.json.
 static void loadTrades() {
-    if (!tradestore::begin(tradesError) || !tradestore::load(trades, tradesError)) {
+    if (!tradestore::begin(tradesError)) {
+        Serial.println("Trades: " + tradesError);
+        return;
+    }
+    settings = tradestore::loadSettings();
+    if (!tradestore::load(trades, tradesError)) {
         Serial.println("Trades: " + tradesError);
         return;
     }
@@ -122,7 +129,8 @@ static void computePortfolio() {
     totals.realisedPercent = totals.hasRealisedPercent ? totals.realisedEur / soldCost * 100.0 : 0.0;
     hasTotals = true;
 
-    positionLines = buildPositionLines(portfolio, assets);
+    totals.hideAmounts = settings.hideAmounts;
+    positionLines = buildPositionLines(portfolio, assets, settings.hideAmounts);
     pricedPortfolio = portfolio;
 }
 
@@ -337,6 +345,44 @@ static webui::Reply apiSearch(const String& type, const String& query) {
     return {200, symbolMatchesToJson(matches).c_str()};
 }
 
+// Restores a backup: replaces ALL trades, but only if the whole file is
+// valid. Allowed even when trades.json couldn't be read - that's how to fix it.
+static webui::Reply apiImportTrades(const String& json) {
+    std::vector<Trade> imported;
+    std::string error;
+    if (!parseImport(json.c_str(), imported, error)) {
+        return {400, String("Backup not imported: ") + error.c_str()};
+    }
+    String saveError;
+    if (!commitTrades(imported, saveError)) {
+        return {500, "Could not save: " + saveError};
+    }
+    Serial.printf("Trades imported: %u\n", (unsigned)imported.size());
+    return {200, String("{\"imported\":") + imported.size() + "}"};
+}
+
+static String apiSettings() {
+    return settingsToJson(settings).c_str();
+}
+
+// E.g. the "Hide" button on the phone: {"hideAmounts":true}. The display
+// follows right away.
+static webui::Reply apiSaveSettings(const String& json) {
+    Settings updated = settings;
+    std::string error;
+    if (!parseSettings(json.c_str(), updated, error)) {
+        return {400, error.c_str()};
+    }
+    String saveError;
+    if (!tradestore::saveSettings(updated, saveError)) {
+        return {500, "Could not save: " + saveError};
+    }
+    settings = updated;
+    Serial.printf("Settings: hideAmounts=%s\n", settings.hideAmounts ? "true" : "false");
+    refreshScreen();
+    return {200, settingsToJson(settings).c_str()};
+}
+
 static webui::Reply apiDeleteTrade(int id) {
     if (!tradesError.isEmpty()) {
         return {409, "The board couldn't load its trades (" + tradesError + ") - fix that first."};
@@ -395,7 +441,8 @@ void setup() {
     }
     wifi::begin();
     timesync::begin();
-    webui::begin({apiTrades, apiPortfolio, apiAddTrade, apiDeleteTrade, apiSearch});
+    webui::begin({apiTrades, apiPortfolio, apiAddTrade, apiDeleteTrade, apiSearch,
+                  apiImportTrades, apiSettings, apiSaveSettings});
 }
 
 void loop() {

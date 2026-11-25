@@ -18,7 +18,10 @@
 //   ...
 //
 // Bottom line on every page:
-//   WiFi OK  192.168.1.47                     <- or the most important problem
+//   portfolio.local  |  192.168.1.47          <- or the most important problem
+//
+// The web "Hide" button masks the amounts (EUR totals, quantities, PnL
+// amounts) with ****; prices and percentages stay visible.
 //
 // Values are repainted only when their text changes, so nothing flickers.
 
@@ -44,6 +47,7 @@ struct Totals {
     double realisedEur;
     double realisedPercent;    // of the cost of what was sold
     bool hasRealisedPercent;   // false when nothing was sold yet
+    bool hideAmounts;          // web "Hide" button: amounts shown as ****
 };
 
 // How many positions fit on one positions page.

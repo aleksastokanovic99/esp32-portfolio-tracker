@@ -38,7 +38,7 @@ g++ $CXXFLAGS lib/prices/PriceParsers.cpp test/test_prices/test_main.cpp -o buil
 
 echo
 echo "=== test_storage"
-g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/storage/TradeJson.cpp test/test_storage/test_main.cpp -o build/test_storage
+g++ $CXXFLAGS lib/portfolio/Portfolio.cpp lib/portfolio/Ledger.cpp lib/storage/TradeJson.cpp lib/storage/SettingsJson.cpp test/test_storage/test_main.cpp -o build/test_storage
 ./build/test_storage
 
 echo

@@ -1,8 +1,7 @@
-// Trades stored in the board's flash file system (LittleFS), as /trades.json -
-// the same JSON format the web UI and the dev server use.
-//
-// Since v4.2 the board writes the file itself when a trade is added or
-// deleted from the phone.
+// The board's files in flash (LittleFS):
+//   /trades.json    all trades - the same JSON format the web UI and the dev
+//                   server use; written when a trade is added/deleted/imported
+//   /settings.json  settings changed from the phone (e.g. hide amounts)
 
 #pragma once
 
@@ -11,6 +10,7 @@
 #include <vector>
 
 #include "Ledger.h"
+#include "SettingsJson.h"
 
 namespace tradestore {
 
@@ -28,5 +28,9 @@ bool save(const std::vector<Trade>& trades, String& error);
 
 // The raw content of /trades.json for GET /api/trades ("[]" if missing).
 String readRaw();
+
+// /settings.json; defaults when it doesn't exist yet. Saved the same safe way.
+Settings loadSettings();
+bool saveSettings(const Settings& settings, String& error);
 
 }  // namespace tradestore

@@ -92,7 +92,8 @@
             <div class="card-header">
                 <h2>💼 Portfolio</h2>
                 <div class="card-actions">
-                    <!-- Masks the amounts with **** (privacy); remembered in the browser -->
+                    <!-- Masks the amounts with **** (privacy), here AND on the
+                         board's display; saved on the board -->
                     <button type="button" id="toggle-amounts" class="small"></button>
                     <button type="button" id="refresh" class="small">Refresh</button>
                 </div>
@@ -124,7 +125,16 @@
         </section>
 
         <section class="card">
-            <h2>🧾 Trade history</h2>
+            <div class="card-header">
+                <h2>🧾 Trade history</h2>
+                <div class="card-actions">
+                    <!-- Backup: download all trades / replace them from a file -->
+                    <button type="button" id="export" class="small">⬇️ Export</button>
+                    <button type="button" id="import" class="small">⬆️ Import</button>
+                    <input type="file" id="import-file" accept=".json,application/json" hidden>
+                </div>
+            </div>
+            <p id="backup-status" class="muted" hidden></p>
             <p id="empty-trades" class="muted">No trades yet. Every whale started as a shrimp 🦐</p>
             <ul id="trade-list" class="trade-list"></ul>
         </section>

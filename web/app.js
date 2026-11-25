@@ -1,11 +1,15 @@
 // Portfolio Tracker - phone web UI.
-// Plain JavaScript, no frameworks: the files will be served from ESP32 flash.
+// Plain JavaScript, no frameworks: the files are built into the ESP32 firmware.
 //
-// REST API (implemented later by the ESP32):
+// REST API (served by the ESP32 and by scripts/dev_server.ps1):
 //   GET    /api/trades                  -> [ trade, ... ]
 //   POST   /api/trades                  body: trade without id -> saved trade (with id)
 //   DELETE /api/trades/{id}             -> 204 No Content
 //   GET    /api/search?type=STOCK&q=vw  -> [ { symbol, name, exchange, priceId }, ... ]
+//   GET    /api/portfolio               -> positions + totals with current prices
+//   POST   /api/trades/import           body: [ trade, ... ] -> { imported: n } (replaces ALL)
+//   GET    /api/settings                -> { hideAmounts }
+//   PUT    /api/settings                body: { hideAmounts } -> all settings
 //
 // Trade JSON:
 //   { "id": 1, "side": "BUY", "assetType": "STOCK", "symbol": "VWCE.DE",
@@ -64,6 +68,31 @@ const realApi = {
         if (!res.ok) throw new Error(`Search failed (${res.status})`);
         return res.json();
     },
+    // Backup restore: replaces ALL trades (the server checks the whole list first).
+    async importTrades(trades) {
+        const res = await fetch("/api/trades/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(trades),
+        });
+        if (!res.ok) throw new Error(await res.text() || `Server error ${res.status}`);
+        return res.json();
+    },
+    // Settings live on the board, so the display follows them too.
+    async getSettings() {
+        const res = await fetch("/api/settings");
+        if (!res.ok) throw new Error(`Server error ${res.status}`);
+        return res.json();
+    },
+    async saveSettings(changes) {
+        const res = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(changes),
+        });
+        if (!res.ok) throw new Error(await res.text() || `Server error ${res.status}`);
+        return res.json();
+    },
 };
 
 // A few real Yahoo symbols so stock search can be tried without the ESP32.
@@ -94,6 +123,18 @@ const mockApi = {
     },
     async deleteTrade(id) {
         this.save(this.load().filter((t) => t.id !== id));
+    },
+    async importTrades(trades) {
+        this.save(trades);
+        return { imported: trades.length };
+    },
+    async getSettings() {
+        return JSON.parse(localStorage.getItem("mockSettings") || '{"hideAmounts":false}');
+    },
+    async saveSettings(changes) {
+        const settings = { ...(await this.getSettings()), ...changes };
+        localStorage.setItem("mockSettings", JSON.stringify(settings));
+        return settings;
     },
     async getPortfolio() {
         // PnL needs the C++ logic and live prices - only the server has those.
@@ -413,6 +454,9 @@ function formatPercent(part, whole) {
 // in the portfolio (values, invested, PnL amounts, quantities, fees) - in the
 // portfolio card and in the trade history. Percentages and prices stay visible.
 // The choice is remembered in the browser.
+// Hide/Show is a board setting (GET/PUT /api/settings), so the board's display
+// hides the amounts too. The browser keeps a copy only so the page starts in
+// the last known state, before the board has answered.
 const HIDE_KEY = "hideAmounts";
 let amountsHidden = localStorage.getItem(HIDE_KEY) === "1";
 
@@ -552,17 +596,92 @@ function updateHideButton() {
     document.getElementById("toggle-amounts").textContent = amountsHidden ? "👁 Show" : "🙈 Hide";
 }
 
-function toggleAmounts() {
-    amountsHidden = !amountsHidden;
-    localStorage.setItem(HIDE_KEY, amountsHidden ? "1" : "0");
+function setAmountsHidden(hidden) {
+    amountsHidden = hidden;
+    localStorage.setItem(HIDE_KEY, hidden ? "1" : "0");
     updateHideButton();
     if (lastPortfolio) drawPortfolio(lastPortfolio);
     renderTrades();  // the trade history masks quantities and fees too
 }
 
+async function toggleAmounts() {
+    const wanted = !amountsHidden;
+    setAmountsHidden(wanted);  // the page reacts at once...
+    try {
+        await api.saveSettings({ hideAmounts: wanted });  // ...and the board's display too
+    } catch (e) {
+        setAmountsHidden(!wanted);  // the board didn't take it: show the real state
+        alert(`Could not change Hide on the board: ${e.message}`);
+    }
+}
+
+// The board's setting wins over the browser's copy (it may have been changed
+// from another phone).
+async function loadSettings() {
+    try {
+        const settings = await api.getSettings();
+        if (settings.hideAmounts !== amountsHidden) setAmountsHidden(settings.hideAmounts);
+    } catch (e) {
+        // Keep the browser's copy; the page still works.
+    }
+}
+
 // Trades changed -> both lists need to be redrawn.
 async function refreshAll() {
     await Promise.all([renderTrades(), renderPortfolio()]);
+}
+
+// ---------------------------------------------------------------------------
+// Backup: export / import of all trades
+// ---------------------------------------------------------------------------
+
+// Downloads the trades as a JSON file (the same format as trades.json).
+async function exportTrades() {
+    try {
+        const trades = await api.listTrades();
+        const blob = new Blob([JSON.stringify(trades, null, 2)], { type: "application/json" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `portfolio-trades-${today()}.json`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        setBackupStatus(`Exported ${trades.length} trade(s).`);
+    } catch (e) {
+        setBackupStatus(`Export failed: ${e.message}`, true);
+    }
+}
+
+// Replaces ALL trades with the ones from a backup file - after a confirmation.
+async function importTrades(file) {
+    let trades;
+    try {
+        trades = JSON.parse(await file.text());
+    } catch (e) {
+        setBackupStatus("That file is not valid JSON.", true);
+        return;
+    }
+    if (!Array.isArray(trades)) {
+        setBackupStatus("That file is not a list of trades.", true);
+        return;
+    }
+    if (!confirm(`Replace ALL current trades with the ${trades.length} trade(s) ` +
+                 `from "${file.name}"? Export first if you want to keep the current ones.`)) {
+        return;
+    }
+    try {
+        const result = await api.importTrades(trades);
+        setBackupStatus(`Imported ${result.imported} trade(s).`);
+        await refreshAll();
+    } catch (e) {
+        setBackupStatus(e.message, true);  // nothing was changed
+    }
+}
+
+function setBackupStatus(text, isError = false) {
+    const el = document.getElementById("backup-status");
+    el.textContent = text;
+    el.className = isError ? "error" : "muted";
+    el.hidden = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -580,5 +699,13 @@ form.addEventListener("submit", onSubmit);
 onAssetTypeChange();
 document.getElementById("refresh").addEventListener("click", renderPortfolio);
 document.getElementById("toggle-amounts").addEventListener("click", toggleAmounts);
+document.getElementById("export").addEventListener("click", exportTrades);
+const importFileEl = document.getElementById("import-file");
+document.getElementById("import").addEventListener("click", () => importFileEl.click());
+importFileEl.addEventListener("change", () => {
+    if (importFileEl.files.length) importTrades(importFileEl.files[0]);
+    importFileEl.value = "";  // picking the same file again fires "change" again
+});
 updateHideButton();
+loadSettings();
 refreshAll();

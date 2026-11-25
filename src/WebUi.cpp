@@ -22,13 +22,16 @@ static bool mdnsStarted = false;
 static const char* kJson = "application/json; charset=utf-8";
 static const char* kText = "text/plain; charset=utf-8";
 
-// A trade is ~300 bytes of JSON; anything much bigger is not a trade.
+// A trade or the settings are a few hundred bytes of JSON. A backup is
+// ~250 bytes per trade: 48 KB = ~190 trades, still easy for the RAM.
 static const size_t kMaxBodyBytes = 2048;
+static const size_t kMaxImportBytes = 48 * 1024;
 
 static const char* methodName() {
     switch (server.method()) {
         case HTTP_GET:    return "GET";
         case HTTP_POST:   return "POST";
+        case HTTP_PUT:    return "PUT";
         case HTTP_DELETE: return "DELETE";
         default:          return "other";
     }
@@ -53,19 +56,20 @@ static void sendEmbedded(const uint8_t* start, const uint8_t* end, const char* c
     server.send_P(200, contentType, reinterpret_cast<const char*>(start), end - start);
 }
 
-static void handleAddTrade() {
+// Passes the JSON body of the request to `handler`, after basic checks.
+static void handleBody(Reply (*handler)(const String&), size_t maxBytes) {
     logRequest();
     // The WebServer library puts a JSON body into the argument "plain".
     const String& body = server.arg("plain");
     if (body.isEmpty()) {
-        sendReply({400, "missing trade JSON"});
+        sendReply({400, "missing JSON body"});
         return;
     }
-    if (body.length() > kMaxBodyBytes) {
+    if (body.length() > maxBytes) {
         sendReply({413, "request too large"});
         return;
     }
-    sendReply(api.addTrade(body));
+    sendReply(handler(body));
 }
 
 static void handleDeleteTrade() {
@@ -105,7 +109,9 @@ void begin(const Api& handlers) {
         logRequest();
         server.send(200, kJson, api.tradesJson());
     });
-    server.on("/api/trades", HTTP_POST, handleAddTrade);
+    server.on("/api/trades", HTTP_POST, [] { handleBody(api.addTrade, kMaxBodyBytes); });
+    server.on("/api/trades/import", HTTP_POST,
+              [] { handleBody(api.importTrades, kMaxImportBytes); });
     server.on(UriBraces("/api/trades/{}"), HTTP_DELETE, handleDeleteTrade);
     server.on("/api/portfolio", HTTP_GET, [] {
         logRequest();
@@ -116,6 +122,12 @@ void begin(const Api& handlers) {
         logRequest();
         sendReply(api.search(server.arg("type"), server.arg("q")));
     });
+
+    server.on("/api/settings", HTTP_GET, [] {
+        logRequest();
+        server.send(200, kJson, api.settingsJson());
+    });
+    server.on("/api/settings", HTTP_PUT, [] { handleBody(api.saveSettings, kMaxBodyBytes); });
 
     server.onNotFound(handleNotFound);
     server.begin();

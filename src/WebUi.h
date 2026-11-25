@@ -17,6 +17,9 @@
 //   DELETE /api/trades/{id}   delete a trade -> 204
 //   GET    /api/portfolio     positions + totals with the current prices
 //   GET    /api/search?type=STOCK&q=vw   symbol search (Yahoo / CoinGecko)
+//   POST   /api/trades/import replace ALL trades with a backup -> 200 + count
+//   GET    /api/settings      {"hideAmounts":false}
+//   PUT    /api/settings      change settings -> 200 + all settings
 
 #pragma once
 
@@ -38,6 +41,9 @@ struct Api {
     Reply (*addTrade)(const String& json);  // POST /api/trades
     Reply (*deleteTrade)(int id);           // DELETE /api/trades/{id}
     Reply (*search)(const String& type, const String& query);  // GET /api/search
+    Reply (*importTrades)(const String& json);  // POST /api/trades/import
+    String (*settingsJson)();                   // GET /api/settings
+    Reply (*saveSettings)(const String& json);  // PUT /api/settings
 };
 
 void begin(const Api& api);

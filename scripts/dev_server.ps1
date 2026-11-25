@@ -1,13 +1,17 @@
 # Local development server - a stand-in for the ESP32 web server.
 #
-# Serves the web UI from web/ and implements the same REST API the ESP32
-# will implement later, so the page can be developed and tested on a PC.
+# Serves the web UI from web/ and implements the same REST API as the ESP32,
+# so the page can be developed and tested on a PC.
 #
 #   GET    /api/trades                  -> list of trades
 #   POST   /api/trades                  -> add a trade, returns it with an id
 #   DELETE /api/trades/{id}             -> delete a trade
 #   GET    /api/search?type=STOCK&q=... -> symbol search (Yahoo / CoinGecko)
 #   GET    /api/portfolio               -> positions + totals with current prices
+#   POST   /api/trades/import           -> replace ALL trades with a backup
+#   GET    /api/settings                -> { hideAmounts }
+#   PUT    /api/settings                -> change settings (the board also hides
+#                                          the amounts on its display)
 #
 # Trades are stored in dev-data/trades.json (ignored by git).
 # USD trades get the EUR/USD rate of their date from Frankfurter (usdPerEur).
@@ -358,6 +362,55 @@ function Invoke-DeleteTrade($ctx, [int]$id) {
     Send-Response $ctx 204 ([byte[]]@()) $null
 }
 
+# Restores a backup: replaces ALL trades, but only if the whole list is valid.
+function Invoke-ImportTrades($ctx) {
+    $trades = @(ConvertFrom-Json (Read-Body $ctx) | ForEach-Object { $_ })
+    $ids = @{}
+    foreach ($t in $trades) {
+        $err = Test-Trade $t
+        if ($err) { Send-Text $ctx 400 "Backup not imported: trade #$($t.id): $err"; return }
+        if (-not ($t.id -gt 0)) { Send-Text $ctx 400 "Backup not imported: every trade needs an id > 0"; return }
+        if ($ids.ContainsKey([int]$t.id)) { Send-Text $ctx 400 "Backup not imported: trade id $($t.id) is used twice"; return }
+        $ids[[int]$t.id] = $true
+    }
+    try {
+        Add-MissingRates $trades
+    } catch {
+        Send-Text $ctx 502 "Could not get an EUR/USD rate: $($_.Exception.Message)"
+        return
+    }
+    $err = Test-Ledger $trades
+    if ($err) { Send-Text $ctx 400 "Backup not imported: $err"; return }
+
+    Save-Trades $trades
+    Send-Json $ctx 200 ([ordered]@{ imported = $trades.Count })
+}
+
+# --- Settings (the board keeps them in /settings.json) ---
+
+$settingsFile = Join-Path $dataDir "settings.json"
+
+function Get-Settings {
+    $settings = [ordered]@{ hideAmounts = $false }
+    if (Test-Path $settingsFile) {
+        $saved = ConvertFrom-Json ([IO.File]::ReadAllText($settingsFile))
+        if ($saved.hideAmounts -is [bool]) { $settings.hideAmounts = $saved.hideAmounts }
+    }
+    return $settings
+}
+
+function Invoke-SaveSettings($ctx) {
+    $changes = ConvertFrom-Json (Read-Body $ctx)
+    $settings = Get-Settings
+    if ($null -ne $changes.hideAmounts) {
+        if ($changes.hideAmounts -isnot [bool]) { Send-Text $ctx 400 "hideAmounts must be true or false"; return }
+        $settings.hideAmounts = $changes.hideAmounts
+    }
+    if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory $dataDir | Out-Null }
+    [IO.File]::WriteAllText($settingsFile, (ConvertTo-Json -InputObject $settings -Compress))
+    Send-Json $ctx 200 $settings
+}
+
 function Invoke-Search($ctx) {
     $type  = $ctx.Request.QueryString["type"]
     $query = $ctx.Request.QueryString["q"]
@@ -410,6 +463,9 @@ function Invoke-Request($ctx) {
 
     if     ($path -eq "/api/trades" -and $method -eq "GET")  { Send-Json $ctx 200 @(Get-Trades) }
     elseif ($path -eq "/api/trades" -and $method -eq "POST") { Invoke-AddTrade $ctx }
+    elseif ($path -eq "/api/trades/import" -and $method -eq "POST") { Invoke-ImportTrades $ctx }
+    elseif ($path -eq "/api/settings" -and $method -eq "GET") { Send-Json $ctx 200 (Get-Settings) }
+    elseif ($path -eq "/api/settings" -and $method -eq "PUT") { Invoke-SaveSettings $ctx }
     elseif ($path -match '^/api/trades/(\d+)$' -and $method -eq "DELETE") { Invoke-DeleteTrade $ctx ([int]$Matches[1]) }
     elseif ($path -eq "/api/search" -and $method -eq "GET")  { Invoke-Search $ctx }
     elseif ($path -eq "/api/portfolio" -and $method -eq "GET") { Invoke-GetPortfolio $ctx }

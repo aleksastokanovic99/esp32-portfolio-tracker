@@ -86,7 +86,22 @@ static void test_tiny_change_is_neutral() {
     EXPECT_TRUE(lines[0].tone == Tone::NEUTRAL);
 }
 
+// "Hide" on the phone: quantity and amount masked, prices and % stay.
+static void test_hidden_amounts() {
+    std::printf("test_hidden_amounts\n");
+    Portfolio pf;
+    pf.buy("XAU", Currency::USD, 10, pricePerGramFromTroyOunce(2800), 1.25);
+    pf.setCurrentPrice("XAU", pricePerGramFromTroyOunce(3080));
+    std::vector<PositionLine> lines = buildPositionLines(pf, assets(), true);
+    EXPECT_TRUE(lines.size() == 1);
+    EXPECT_TRUE(lines[0].detail == "**** g @ 2,800 > 3,080");
+    EXPECT_TRUE(lines[0].amount == "****");
+    EXPECT_TRUE(lines[0].percent == "+10%");
+    EXPECT_TRUE(lines[0].tone == Tone::GAIN);
+}
+
 int main() {
+    test_hidden_amounts();
     test_sorted_by_percent_in_own_currency();
     test_gold_in_grams_and_ounces();
     test_closed_and_unpriced_positions();

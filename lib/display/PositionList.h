@@ -8,6 +8,9 @@
 // grams, prices per troy ounce (as the market quotes it).
 //
 // Sorted by unrealised PnL % (best first); positions without a price go last.
+//
+// hideAmounts (the web "Hide" button): quantity and PnL amount become "****";
+// prices and percentages stay, like on the web page.
 
 #pragma once
 
@@ -31,4 +34,8 @@ struct PositionLine {
 
 // `portfolio` should already have current prices (see applyQuotes).
 std::vector<PositionLine> buildPositionLines(const Portfolio& portfolio,
-                                             const std::map<std::string, AssetInfo>& assets);
+                                             const std::map<std::string, AssetInfo>& assets,
+                                             bool hideAmounts = false);
+
+// What a hidden amount looks like (display and web page).
+extern const char* const kHiddenAmount;

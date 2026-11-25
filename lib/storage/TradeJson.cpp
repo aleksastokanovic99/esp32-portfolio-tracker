@@ -140,3 +140,28 @@ std::string tradeToJson(const Trade& trade) {
     serializeJson(doc, text);
     return text;
 }
+
+bool parseImport(const char* json, std::vector<Trade>& trades, std::string& error) {
+    std::vector<Trade> parsed;
+    if (!parseTrades(json, parsed, error)) return false;
+
+    std::vector<int> ids;
+    for (const Trade& t : parsed) {
+        if (t.id <= 0) {
+            error = "every trade needs an id > 0";
+            return false;
+        }
+        for (int id : ids) {
+            if (id == t.id) {
+                error = "trade id " + std::to_string(t.id) + " is used twice";
+                return false;
+            }
+        }
+        ids.push_back(t.id);
+    }
+    Portfolio scratch;
+    if (!buildPortfolio(parsed, scratch, error)) return false;
+
+    trades = parsed;
+    return true;
+}

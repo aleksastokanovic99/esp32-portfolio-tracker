@@ -28,3 +28,8 @@ std::string serializeTrades(const std::vector<Trade>& trades);
 
 // One trade as a JSON object (the response to POST /api/trades).
 std::string tradeToJson(const Trade& trade);
+
+// Checks a backup file before it replaces all trades (POST /api/trades/import):
+// valid trades, unique ids > 0, and a valid ledger (FIFO, no overselling,
+// USD trades have their EUR/USD rate - backups made by Export always do).
+bool parseImport(const char* json, std::vector<Trade>& trades, std::string& error);

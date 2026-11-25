@@ -4,8 +4,11 @@
 
 #include "NumberFormat.h"
 
+const char* const kHiddenAmount = "****";
+
 std::vector<PositionLine> buildPositionLines(const Portfolio& portfolio,
-                                             const std::map<std::string, AssetInfo>& assets) {
+                                             const std::map<std::string, AssetInfo>& assets,
+                                             bool hideAmounts) {
     std::vector<PositionLine> lines;
     for (const Position& p : portfolio.positions()) {
         if (p.quantity() <= 0.0) continue;  // closed: shown only in the realised total
@@ -26,7 +29,8 @@ std::vector<PositionLine> buildPositionLines(const Portfolio& portfolio,
                               ? formatPrice(positionPriceToMarketUnit(info.assetType,
                                                                       p.currentPrice()))
                               : "--";
-        line.detail = formatQuantity(p.quantity()) + (gold ? " g" : "") + " @ " +
+        std::string quantity = hideAmounts ? kHiddenAmount : formatQuantity(p.quantity());
+        line.detail = quantity + (gold ? " g" : "") + " @ " +
                       formatPrice(avg) + " > " + now;
 
         if (!p.hasCurrentPrice()) {
@@ -37,7 +41,7 @@ std::vector<PositionLine> buildPositionLines(const Portfolio& portfolio,
             double pnl = p.unrealisedPnl();
             double pct = p.invested() > 0.0 ? pnl / p.invested() * 100.0 : 0.0;
             line.percent = formatPercent(pct, 0);
-            line.amount = formatSigned(pnl, 0) + " " + currency;
+            line.amount = hideAmounts ? kHiddenAmount : formatSigned(pnl, 0) + " " + currency;
             line.sortPercent = pct;
             // Color only what is visibly non-zero ("0 USD" and "0%" stay white).
             bool shownAsZero = formatSigned(pnl, 0) == "0" && line.percent == "0%";

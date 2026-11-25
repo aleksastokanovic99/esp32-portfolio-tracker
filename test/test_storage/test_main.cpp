@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "SettingsJson.h"
 #include "TradeJson.h"
 
 static void test_parse_valid_trades() {
@@ -161,7 +162,67 @@ static void test_next_trade_id() {
     EXPECT_TRUE(nextTradeId(trades) == 8);
 }
 
+static void test_parse_import() {
+    std::printf("test_parse_import\n");
+    std::vector<Trade> trades;
+    std::string error;
+    auto trade = [](int id, const char* side, double qty, const char* date) {
+        return std::string(R"({"id":)") + std::to_string(id) + R"(,"side":")" + side +
+               R"(","assetType":"STOCK","symbol":"META","priceId":"META","qty":)" +
+               std::to_string(qty) + R"(,"price":500,"currency":"USD","date":")" + date +
+               R"(","usdPerEur":1.1})";
+    };
+    std::string ok = "[" + trade(1, "BUY", 2, "2026-01-10") + "," +
+                     trade(5, "SELL", 1, "2026-02-10") + "]";
+    EXPECT_TRUE(parseImport(ok.c_str(), trades, error));
+    EXPECT_TRUE(trades.size() == 2 && trades[1].id == 5);
+
+    // An import is checked as a whole before anything is replaced.
+    std::vector<Trade> before = trades;
+    std::string oversell = "[" + trade(1, "BUY", 1, "2026-01-10") + "," +
+                           trade(2, "SELL", 3, "2026-02-10") + "]";
+    EXPECT_TRUE(!parseImport(oversell.c_str(), trades, error));
+    EXPECT_TRUE(error.find("not enough quantity") != std::string::npos);
+    EXPECT_TRUE(trades.size() == before.size());  // untouched
+
+    std::string duplicate = "[" + trade(3, "BUY", 1, "2026-01-10") + "," +
+                            trade(3, "BUY", 1, "2026-01-11") + "]";
+    EXPECT_TRUE(!parseImport(duplicate.c_str(), trades, error));
+    EXPECT_TRUE(error == "trade id 3 is used twice");
+
+    std::string noId = "[" + trade(0, "BUY", 1, "2026-01-10") + "]";
+    EXPECT_TRUE(!parseImport(noId.c_str(), trades, error));
+    EXPECT_TRUE(error == "every trade needs an id > 0");
+
+    EXPECT_TRUE(parseImport("[]", trades, error));  // importing "nothing" clears all
+    EXPECT_TRUE(trades.empty());
+}
+
+static void test_settings() {
+    std::printf("test_settings\n");
+    Settings s;
+    std::string error;
+    EXPECT_TRUE(!s.hideAmounts);
+    EXPECT_TRUE(settingsToJson(s) == R"({"hideAmounts":false})");
+
+    EXPECT_TRUE(parseSettings(R"({"hideAmounts":true})", s, error));
+    EXPECT_TRUE(s.hideAmounts);
+    EXPECT_TRUE(settingsToJson(s) == R"({"hideAmounts":true})");
+
+    // Missing field keeps the current value; unknown fields are ignored.
+    EXPECT_TRUE(parseSettings(R"({"theme":"dark"})", s, error));
+    EXPECT_TRUE(s.hideAmounts);
+
+    EXPECT_TRUE(!parseSettings(R"({"hideAmounts":"yes"})", s, error));
+    EXPECT_TRUE(error == "hideAmounts must be true or false");
+    EXPECT_TRUE(!parseSettings("[true]", s, error));
+    EXPECT_TRUE(!parseSettings("{", s, error));
+    EXPECT_TRUE(s.hideAmounts);  // untouched after errors
+}
+
 int main() {
+    test_parse_import();
+    test_settings();
     test_parse_valid_trades();
     test_parse_errors();
     test_parse_rejects_bad_values();
