@@ -42,6 +42,6 @@ std::string formatSigned(double value, int decimals) {
     return (value > 0 ? "+" : "-") + text;
 }
 
-std::string formatPercent(double percent) {
-    return formatSigned(percent, 2) + "%";
+std::string formatPercent(double percent, int decimals) {
+    return formatSigned(percent, decimals) + "%";
 }

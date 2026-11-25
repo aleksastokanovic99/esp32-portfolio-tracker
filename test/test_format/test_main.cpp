@@ -32,6 +32,9 @@ static void test_format_percent() {
     EXPECT_TRUE(formatPercent(11.1111) == "+11.11%");
     EXPECT_TRUE(formatPercent(-0.844) == "-0.84%");
     EXPECT_TRUE(formatPercent(0.001) == "0.00%");
+    EXPECT_TRUE(formatPercent(11.1111, 0) == "+11%");
+    EXPECT_TRUE(formatPercent(-8.6, 0) == "-9%");
+    EXPECT_TRUE(formatPercent(0.4, 0) == "0%");
 }
 
 int main() {

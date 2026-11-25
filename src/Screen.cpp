@@ -111,9 +111,10 @@ void showTotals(const Totals& t) {
     // Value is green above what was invested, red below (same as the unrealised PnL).
     drawValue(portfolio[VALUE], formatNumber(t.valueEur, 0).c_str(), pnlColor(t.unrealisedEur));
     drawValue(portfolio[UNREALISED], formatSigned(t.unrealisedEur, 0).c_str(),
-              pnlColor(t.unrealisedEur), formatPercent(t.unrealisedPercent).c_str());
+              pnlColor(t.unrealisedEur), formatPercent(t.unrealisedPercent, 0).c_str());
     drawValue(portfolio[REALISED], formatSigned(t.realisedEur, 0).c_str(),
-              pnlColor(t.realisedEur));
+              pnlColor(t.realisedEur),
+              t.hasRealisedPercent ? formatPercent(t.realisedPercent, 0).c_str() : "");
 }
 
 void showMessage(const String& text, Message kind) {

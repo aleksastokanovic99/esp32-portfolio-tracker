@@ -121,6 +121,7 @@ static int cmdPortfolio(const char* tradesPath, const char* marketPath) {
     totals["investedEur"] = portfolio.totalInvestedEur();
     totals["valueEur"] = portfolio.totalValueEur();
     totals["realisedPnlEur"] = portfolio.totalRealisedPnlEur();
+    totals["realisedCostEur"] = portfolio.totalRealisedCostEur();  // base of the realised %
     totals["unrealisedPnlEur"] = portfolio.totalUnrealisedPnlEur();
 
     JsonArray positions = out["positions"].to<JsonArray>();
@@ -146,6 +147,8 @@ static int cmdPortfolio(const char* tradesPath, const char* marketPath) {
         o["valueEur"] = portfolio.valueEur(p);
         o["unrealisedPnlEur"] = portfolio.unrealisedPnlEur(p);
         o["realisedPnlEur"] = p.realisedPnlEur();
+        o["realisedCost"] = p.realisedCost();          // cost of the sold lots
+        o["realisedCostEur"] = p.realisedCostEur();
     }
 
     std::string text;

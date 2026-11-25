@@ -41,6 +41,8 @@ bool Position::sell(double qty, double price, double usdPerEur) {
         double take = remaining < lot.qty ? remaining : lot.qty;
         realisedPnl_ += (price - lot.price) * take;
         realisedPnlEur_ += (priceEur - lot.priceEur) * take;
+        realisedCost_ += lot.price * take;
+        realisedCostEur_ += lot.priceEur * take;
         lot.qty -= take;
         remaining -= take;
         if (lot.qty < kQtyEpsilon) {
@@ -186,4 +188,10 @@ double Portfolio::totalRealisedPnlEur() const {
 
 double Portfolio::totalUnrealisedPnlEur() const {
     return totalValueEur() - totalInvestedEur();
+}
+
+double Portfolio::totalRealisedCostEur() const {
+    double sum = 0.0;
+    for (const Position& p : positions_) sum += p.realisedCostEur();
+    return sum;
 }

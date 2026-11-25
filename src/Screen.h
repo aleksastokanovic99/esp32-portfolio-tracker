@@ -6,8 +6,8 @@
 //   ------------ PORTFOLIO EUR ------------
 //   Invested                        11,111    <- portfolio totals (EUR)
 //   Value                           12,345
-//   Unrealised             +1,235  +11.11%    <- green / red
-//   Realised                  +345
+//   Unrealised                +1,235  +11%    <- green / red
+//   Realised                    +345   +9%
 //   WiFi OK  192.168.1.47                     <- or the most important problem
 //
 // The static parts (labels, divider) are drawn once in begin(). A value is
@@ -29,6 +29,8 @@ struct Totals {
     double unrealisedEur;
     double unrealisedPercent;  // of investedEur
     double realisedEur;
+    double realisedPercent;    // of the cost of what was sold
+    bool hasRealisedPercent;   // false when nothing was sold yet
 };
 
 // Initializes the display and draws the static layout.

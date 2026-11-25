@@ -19,6 +19,7 @@
 //     value (EUR)      = qty * current price, converted at TODAY's rate
 //     unrealised (EUR) = value (EUR) - invested (EUR)
 //     realised (EUR)   = sale proceeds at the sale day's rate - consumed lots' EUR cost
+//   realised %         = realised PnL / cost of the consumed (sold) lots
 
 #pragma once
 
@@ -64,6 +65,9 @@ public:
     // In the position's own currency:
     double avgBuyPrice() const;    // weighted average of the remaining lots
     double realisedPnl() const { return realisedPnl_; }
+    // Cost of everything sold so far (the consumed lots) - the base of the
+    // realised PnL percentage: realisedPnl / realisedCost.
+    double realisedCost() const { return realisedCost_; }
     double invested() const;       // cost of the remaining lots
     double marketValue() const;    // qty * current price (cost basis if no price)
     double unrealisedPnl() const;  // marketValue - invested
@@ -71,6 +75,7 @@ public:
     // In EUR, using historical rates from the purchase dates:
     double avgBuyPriceEur() const;
     double realisedPnlEur() const { return realisedPnlEur_; }
+    double realisedCostEur() const { return realisedCostEur_; }
     double investedEur() const;    // EUR cost of the remaining lots
 
 private:
@@ -84,6 +89,8 @@ private:
     double currentPrice_ = 0.0;
     double realisedPnl_ = 0.0;
     double realisedPnlEur_ = 0.0;
+    double realisedCost_ = 0.0;
+    double realisedCostEur_ = 0.0;
 };
 
 // Collection of positions plus portfolio-wide totals (in EUR).
@@ -120,6 +127,7 @@ public:
     double totalInvestedEur() const;
     double totalValueEur() const;
     double totalRealisedPnlEur() const;
+    double totalRealisedCostEur() const;  // EUR cost of everything sold
     double totalUnrealisedPnlEur() const;
 
 private:

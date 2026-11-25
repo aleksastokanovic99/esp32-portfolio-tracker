@@ -91,6 +91,10 @@ static void showPortfolio() {
     t.unrealisedEur = portfolio.totalUnrealisedPnlEur();
     t.unrealisedPercent = t.investedEur > 0.0 ? t.unrealisedEur / t.investedEur * 100.0 : 0.0;
     t.realisedEur = portfolio.totalRealisedPnlEur();
+    // Realised % is measured against the cost of what was sold (FIFO lots).
+    double soldCost = portfolio.totalRealisedCostEur();
+    t.hasRealisedPercent = soldCost > 0.0;
+    t.realisedPercent = t.hasRealisedPercent ? t.realisedEur / soldCost * 100.0 : 0.0;
     screen::showTotals(t);
 }
 

@@ -13,5 +13,5 @@ std::string formatNumber(double value, int decimals);
 // Always shows the sign of non-zero values: "+1,234.56", "-12.30", "0.00".
 std::string formatSigned(double value, int decimals);
 
-// Percent with 2 decimals and a sign: 11.1111 -> "+11.11%".
-std::string formatPercent(double percent);
+// Percent with a sign: 11.1111 -> "+11.11%" (2 decimals) or "+11%" (0 decimals).
+std::string formatPercent(double percent, int decimals = 2);

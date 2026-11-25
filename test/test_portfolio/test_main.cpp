@@ -24,6 +24,8 @@ static void test_fifo_basic_example() {
     btc.sell(1, 80000, kRate);
     EXPECT_NEAR(btc.realisedPnl(), 30000);     // 80k - 50k (oldest lot)
     EXPECT_NEAR(btc.realisedPnlEur(), 24000);
+    EXPECT_NEAR(btc.realisedCost(), 50000);    // cost of the sold (oldest) lot
+    EXPECT_NEAR(btc.realisedCostEur(), 40000);
     EXPECT_NEAR(btc.avgBuyPrice(), 70000);     // only the 70k lot is left
     EXPECT_NEAR(btc.quantity(), 1);
     EXPECT_TRUE(btc.lots().size() == 1);
@@ -47,6 +49,8 @@ static void test_fifo_sell_across_lots() {
     meta.sell(4, 250, 1.25);  // 250 USD = 200 EUR: all of A + 2 of B
     EXPECT_NEAR(meta.realisedPnl(), (250 - 100) * 2 + (250 - 200) * 2);  // 400
     EXPECT_NEAR(meta.realisedPnlEur(), (200 - 80) * 2 + (200 - 200) * 2);  // 240
+    EXPECT_NEAR(meta.realisedCost(), 100 * 2 + 200 * 2);                   // 600
+    EXPECT_NEAR(meta.realisedCostEur(), 80 * 2 + 200 * 2);                 // 560
 
     // Left: 1 of B and all of C.
     EXPECT_TRUE(meta.lots().size() == 2);
@@ -57,6 +61,20 @@ static void test_fifo_sell_across_lots() {
     EXPECT_NEAR(meta.avgBuyPrice(), 250);
     EXPECT_NEAR(meta.investedEur(), 400);
     EXPECT_NEAR(meta.avgBuyPriceEur(), 200);
+}
+
+// Realised % = realised PnL / cost of the sold lots (not of everything bought).
+// Buy 2 @ 500, buy 1 @ 650, sell 1 @ 700: FIFO sells a 500 lot -> +200 on 500 = +40%.
+static void test_realised_percent_base() {
+    std::printf("test_realised_percent_base\n");
+    Position meta("META", Currency::EUR);
+    meta.buy(2, 500, 0);
+    meta.buy(1, 650, 0);
+    meta.sell(1, 700, 0);
+    EXPECT_NEAR(meta.realisedPnl(), 200);
+    EXPECT_NEAR(meta.realisedCost(), 500);
+    EXPECT_NEAR(meta.realisedPnl() / meta.realisedCost() * 100, 40);
+    EXPECT_NEAR(meta.invested(), 1150);  // the unsold lots are not part of the base
 }
 
 // Without a price, value = cost, so unrealised PnL is 0.
@@ -82,6 +100,7 @@ static void test_sell_everything_resets_position() {
     EXPECT_TRUE(etf.lots().empty());  // rounding leftovers are dropped
     EXPECT_NEAR(etf.realisedPnl(), 0.1 * 100 + 0.2 * -100);  // 10 - 20 = -10
     EXPECT_NEAR(etf.realisedPnlEur(), -10);
+    EXPECT_NEAR(etf.realisedCost(), 0.3 * 2000);  // everything was sold
 
     etf.buy(1, 2500, 0);  // new buy starts a fresh lot list
     EXPECT_NEAR(etf.avgBuyPrice(), 2500);
@@ -129,6 +148,7 @@ static void test_portfolio_totals_in_eur() {
     EXPECT_NEAR(pf.totalInvestedEur(), 70000 / kRate + 900);        // 56000 + 900
     EXPECT_NEAR(pf.totalValueEur(), 75000 / kRate + 1200);          // 60000 + 1200
     EXPECT_NEAR(pf.totalRealisedPnlEur(), 30000 / kRate - 40);      // 24000 - 40
+    EXPECT_NEAR(pf.totalRealisedCostEur(), 50000 / kRate + 4 * 150); // 40000 + 600
     EXPECT_NEAR(pf.totalUnrealisedPnlEur(), 5000 / kRate + 300);    // 4000 + 300
 }
 
@@ -170,6 +190,7 @@ static void test_troy_ounce_conversion() {
 int main() {
     test_fifo_basic_example();
     test_fifo_sell_across_lots();
+    test_realised_percent_base();
     test_no_price_valued_at_cost();
     test_sell_everything_resets_position();
     test_invalid_trades_are_rejected();
