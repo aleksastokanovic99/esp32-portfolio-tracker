@@ -19,7 +19,12 @@ bool httpsGet(const char* url, String& body, String& error,
         return false;
     }
     if (headerName != nullptr && headerValue != nullptr) {
-        http.addHeader(headerName, headerValue);
+        // HTTPClient::addHeader silently ignores "User-Agent" - it has its own setter.
+        if (String(headerName).equalsIgnoreCase("User-Agent")) {
+            http.setUserAgent(headerValue);
+        } else {
+            http.addHeader(headerName, headerValue);
+        }
     }
 
     int status = http.GET();
