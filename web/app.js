@@ -354,9 +354,9 @@ async function renderTrades() {
         info.querySelector("span").textContent = t.side;
         info.querySelector("strong").textContent = t.symbol;
         info.querySelector(".meta").textContent =
-            `${formatNumber(t.qty)}${isGold ? " g" : ""} @ ${formatNumber(t.price)} ` +
+            `${secret(formatNumber(t.qty) + (isGold ? " g" : ""))} @ ${formatNumber(t.price)} ` +
             `${t.currency}${isGold ? "/oz" : ""} · ${t.date}` +
-            (t.fee > 0 ? ` · fee ${formatNumber(t.fee)}` : "");
+            (t.fee > 0 ? ` · fee ${secret(formatNumber(t.fee))}` : "");
 
         const del = document.createElement("button");
         del.type = "button";
@@ -409,8 +409,19 @@ function formatPercent(part, whole) {
     return ` (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
 }
 
+// Privacy: the "Hide" button masks everything that reveals how much money is
+// in the portfolio (values, invested, PnL amounts, quantities, fees) - in the
+// portfolio card and in the trade history. Percentages and prices stay visible.
+// The choice is remembered in the browser.
+const HIDE_KEY = "hideAmounts";
+let amountsHidden = localStorage.getItem(HIDE_KEY) === "1";
+
+function secret(text) {
+    return amountsHidden ? "****" : text;
+}
+
 function setPnl(el, amount, base) {
-    el.textContent = formatPnl(amount, "EUR") + formatPercent(amount, base);
+    el.textContent = secret(formatPnl(amount, "EUR")) + formatPercent(amount, base);
     el.className = "value " + pnlClass(amount);
 }
 
@@ -431,13 +442,13 @@ function renderPosition(p) {
     const li = document.createElement("li");
     const isGold = p.assetType === "GOLD";
     const unit = isGold ? "/oz" : "";
-    const qty = `${formatNumber(p.quantity)}${isGold ? " g" : ""}`;
+    const qty = secret(`${formatNumber(p.quantity)}${isGold ? " g" : ""}`);
     const cur = p.currency;
 
     // Realised result of the sales, with % of what the sold lots cost.
     const realised = () => line(
         "Realised",
-        formatPnl(p.realisedPnl, cur) + formatPercent(p.realisedPnl, p.realisedCost),
+        secret(formatPnl(p.realisedPnl, cur)) + formatPercent(p.realisedPnl, p.realisedCost),
         pnlClass(p.realisedPnl));
 
     if (!p.open) {
@@ -446,14 +457,14 @@ function renderPosition(p) {
         return li;
     }
 
-    const head = line(`${p.symbol}  ${p.name || ""}`, formatMoney(p.marketValue, cur));
+    const head = line(`${p.symbol}  ${p.name || ""}`, secret(formatMoney(p.marketValue, cur)));
     head.children[0].style.fontWeight = "600";
     head.children[1].style.fontWeight = "600";
 
     const price = p.hasPrice ? formatMoney(p.currentPrice, cur) + unit : "n/a";
     const details = line(
         `${qty} · avg ${formatMoney(p.avgBuyPrice, cur)}${unit} → ${price}`,
-        formatPnl(p.unrealisedPnl, cur) + formatPercent(p.unrealisedPnl, p.invested),
+        secret(formatPnl(p.unrealisedPnl, cur)) + formatPercent(p.unrealisedPnl, p.invested),
         pnlClass(p.unrealisedPnl));
     details.children[0].className = "muted";
 
@@ -463,7 +474,8 @@ function renderPosition(p) {
     // which also includes the effect of the exchange rate.
     if (cur !== "EUR" && p.hasPrice) {
         const eur = line("",
-            `${formatMoney(p.valueEur, "EUR")} · ${formatPnl(p.unrealisedPnlEur, "EUR")} in EUR`);
+            `${secret(formatMoney(p.valueEur, "EUR"))} · ` +
+            `${secret(formatPnl(p.unrealisedPnlEur, "EUR"))} in EUR`);
         eur.children[1].className = "muted";
         li.append(eur);
     }
@@ -480,12 +492,12 @@ function renderPosition(p) {
     return li;
 }
 
+// The last answer from the server, so "Hide"/"Show" can redraw without a new request.
+let lastPortfolio = null;
+let lastPortfolioTime = "";
+
 async function renderPortfolio() {
     const status = document.getElementById("portfolio-status");
-    const totalsEl = document.getElementById("totals");
-    const openList = document.getElementById("positions");
-    const closedList = document.getElementById("closed-positions");
-    const closedSection = document.getElementById("closed-section");
 
     status.textContent = "Asking the market… ⏳";
     let data;
@@ -494,15 +506,28 @@ async function renderPortfolio() {
         if (!data.ok) throw new Error(data.error);
     } catch (e) {
         status.textContent = e.message;
-        totalsEl.hidden = true;
-        openList.innerHTML = "";
-        closedSection.hidden = true;
+        document.getElementById("totals").hidden = true;
+        document.getElementById("positions").innerHTML = "";
+        document.getElementById("closed-section").hidden = true;
+        lastPortfolio = null;
         return;
     }
+    lastPortfolio = data;
+    lastPortfolioTime = new Date().toLocaleTimeString();
+    drawPortfolio(data);
+}
+
+function drawPortfolio(data) {
+    const status = document.getElementById("portfolio-status");
+    const totalsEl = document.getElementById("totals");
+    const openList = document.getElementById("positions");
+    const closedList = document.getElementById("closed-positions");
+    const closedSection = document.getElementById("closed-section");
 
     const t = data.totals;
-    document.getElementById("total-value").textContent = formatMoney(t.valueEur, "EUR");
-    document.getElementById("total-invested").textContent = formatMoney(t.investedEur, "EUR");
+    document.getElementById("total-value").textContent = secret(formatMoney(t.valueEur, "EUR"));
+    document.getElementById("total-invested").textContent =
+        secret(formatMoney(t.investedEur, "EUR"));
     setPnl(document.getElementById("total-unrealised"), t.unrealisedPnlEur, t.investedEur);
     // Realised % = of what the sold lots cost (FIFO), not of the current investment.
     setPnl(document.getElementById("total-realised"), t.realisedPnlEur, t.realisedCostEur);
@@ -518,10 +543,21 @@ async function renderPortfolio() {
     closed.forEach((p) => closedList.appendChild(renderPosition(p)));
     closedSection.hidden = closed.length === 0;
 
-    const time = new Date().toLocaleTimeString();
     status.textContent = data.positions.length === 0
-        ? "Nothing here yet - add your first trade below 👇"
-        : `EUR/USD ${data.usdPerEur.toFixed(4)} · updated ${time}`;
+        ? "Nothing here yet - add your first trade above 👆"
+        : `EUR/USD ${data.usdPerEur.toFixed(4)} · updated ${lastPortfolioTime}`;
+}
+
+function updateHideButton() {
+    document.getElementById("toggle-amounts").textContent = amountsHidden ? "👁 Show" : "🙈 Hide";
+}
+
+function toggleAmounts() {
+    amountsHidden = !amountsHidden;
+    localStorage.setItem(HIDE_KEY, amountsHidden ? "1" : "0");
+    updateHideButton();
+    if (lastPortfolio) drawPortfolio(lastPortfolio);
+    renderTrades();  // the trade history masks quantities and fees too
 }
 
 // Trades changed -> both lists need to be redrawn.
@@ -543,4 +579,6 @@ symbolEl.addEventListener("blur", hideSuggestions);
 form.addEventListener("submit", onSubmit);
 onAssetTypeChange();
 document.getElementById("refresh").addEventListener("click", renderPortfolio);
+document.getElementById("toggle-amounts").addEventListener("click", toggleAmounts);
+updateHideButton();
 refreshAll();

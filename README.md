@@ -28,13 +28,14 @@ powershell -ExecutionPolicy Bypass -File scripts/dev_server.ps1
 ## Roadmap
 - [x] **v0** – project setup, "Hello display"
 - [x] **v1** – WiFi + live BTC price (CoinGecko API)
-- [ ] **v2** – market watch: BTC, gold, stocks, periodic refresh
-- [ ] **v3** – portfolio data model + PnL calculations (stored in flash)
+- [x] **v2** – market watch: BTC, gold, stocks, periodic refresh
+- [x] **v3** – portfolio data model + PnL calculations (stored in flash)
   - [x] trade ledger: portfolio is rebuilt by replaying trades in date order
   - [x] FIFO cost method: a sale consumes the oldest bought lots first
   - [x] broker fees: part of the buy cost (like IBKR avg price), reduce the sale result
   - [x] EUR cost basis using the historical EUR/USD rate on each trade date
   - [x] fetch the historical rate from Frankfurter when a trade is added
 - [ ] **v4** – web UI served by ESP32 for adding trades from a phone
-- [ ] **v5** – multi-screen UI with touch navigation
+  - [ ] the web "Hide" button also masks the amounts on the board's display
+- [x] **v5** – multi-screen UI with touch navigation
 - [ ] **v6** – polish: WiFi setup portal, error handling, screenshots

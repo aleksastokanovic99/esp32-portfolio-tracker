@@ -183,6 +183,7 @@ button:active { transform: scale(0.97); }   /* small "press" feedback */
 /* ---- Portfolio ---- */
 .card-header { display: flex; align-items: center; justify-content: space-between; }
 .card-header h2 { margin: 0; }
+.card-actions { display: flex; gap: 8px; }
 button.small {
     width: auto;
     margin: 0;
