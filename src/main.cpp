@@ -13,10 +13,13 @@
 #include <Arduino.h>
 
 #include <cstring>
+#include <ctime>
 
 #include "HttpFetch.h"
+#include "MarketHours.h"
 #include "PriceParsers.h"
 #include "Screen.h"
+#include "TimeSync.h"
 #include "WifiConnection.h"
 #include "secrets.h"
 
@@ -27,6 +30,7 @@ static const uint32_t kRefreshMs = 60 * 1000;      // normal refresh
 static const uint32_t kRetryMs = 15 * 1000;        // after a failed fetch
 static const uint32_t kStatusTickMs = 1000;        // "updated Xs ago" counter
 static const uint32_t kWifiHintAfterMs = 20 * 1000;
+static const uint32_t kTimeLogMs = 60 * 1000;          // step 1: time check on Serial
 
 static bool fetchedOnce = false;     // has any fetch been attempted yet?
 static uint32_t lastFetchAt = 0;     // millis() of the last attempt
@@ -37,6 +41,8 @@ static String lastError;             // "" = last fetch succeeded
 static uint32_t lastStatusTick = 0;
 static bool wasConnected = false;
 static bool wifiHintShown = false;
+static uint32_t lastTimeLog = 0;
+static bool timeLoggedOnce = false;
 
 // Template values from secrets.example.h mean "no key".
 static bool hasCoinGeckoKey() {
@@ -78,6 +84,20 @@ static void drawStatus() {
     }
 }
 
+// Step 1 check: prints UTC time and the state of both exchanges, e.g.
+// "UTC 2026-11-25 14:32 | New York UTC-5 | US market open | XETRA open"
+static void logTimeAndMarkets() {
+    int64_t utc = timesync::nowUtc();
+    time_t t = static_cast<time_t>(utc);
+    struct tm parts;
+    gmtime_r(&t, &parts);  // split Unix time into year/month/day... (UTC)
+    char text[24];
+    strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &parts);
+    Serial.printf("UTC %s | New York UTC%+d | US market %s | XETRA %s\n", text,
+                  newYorkUtcOffset(utc) / 3600, isUsMarketOpen(utc) ? "open" : "closed",
+                  isXetraOpen(utc) ? "open" : "closed");
+}
+
 void setup() {
     Serial.begin(115200);
     Serial.println("Portfolio Tracker - boot");
@@ -85,6 +105,7 @@ void setup() {
     screen::begin();
     screen::showStatus("Connecting to WiFi...");
     wifi::begin();
+    timesync::begin();
 }
 
 void loop() {
@@ -110,6 +131,13 @@ void loop() {
             screen::showStatus("No WiFi - check secrets.h (2.4 GHz only)", screen::Status::ERROR);
         }
         return;  // nothing else to do without a network
+    }
+
+    // --- Time (step 1 check): first log right after sync, then once a minute ---
+    if (timesync::isSynced() && (!timeLoggedOnce || now - lastTimeLog >= kTimeLogMs)) {
+        timeLoggedOnce = true;
+        lastTimeLog = now;
+        logTimeAndMarkets();
     }
 
     // --- Price refresh ---

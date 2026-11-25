@@ -43,8 +43,8 @@ static void printVisibleNetworks() {
     for (int i = 0; i < count; i++) {
         bool match = WiFi.SSID(i) == WIFI_SSID;
         Serial.printf("  %s \"%s\"  signal %d dBm  channel %d  %s\n",
-                      match ? "->" : "  ", WiFi.SSID(i).c_str(), WiFi.RSSI(i),
-                      WiFi.channel(i), authText(WiFi.encryptionType(i)));
+                      match ? "->" : "  ", WiFi.SSID(i).c_str(), static_cast<int>(WiFi.RSSI(i)),
+                      static_cast<int>(WiFi.channel(i)), authText(WiFi.encryptionType(i)));
     }
     Serial.printf("Looking for \"%s\" (%u characters)\n", WIFI_SSID,
                   (unsigned)strlen(WIFI_SSID));
