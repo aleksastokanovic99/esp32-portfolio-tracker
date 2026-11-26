@@ -9,10 +9,6 @@ Built on the **ESP32-2432S024R** ("Cheap Yellow Display") in C++ with
 PlatformIO. The portfolio math lives in plain C++ libraries that are
 unit-tested on the PC; the firmware only adds the hardware and the network.
 
-| Overview page | Positions page | Phone |
-|:---:|:---:|:---:|
-| ![Overview page](docs/images/overview.jpg) | ![Positions page](docs/images/positions.jpg) | ![Web page on a phone](docs/images/phone.png) |
-
 ## Features
 
 **On the display** (landscape, tap anywhere for the next page)
@@ -226,3 +222,7 @@ Make regular exports - the backup file is the only copy of the trades outside th
   - [x] documentation
   - [ ] photos
   - [ ] ideas: GitHub Actions CI, firmware update over WiFi (OTA), WiFi setup from the phone
+
+## License
+
+[MIT](LICENSE)
