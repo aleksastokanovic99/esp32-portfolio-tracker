@@ -210,7 +210,9 @@ void showPositionsPage(int page, int pageCount, const std::vector<PositionLine>&
 
 void begin() {
     tft.init();
-    tft.setRotation(1);  // landscape
+    // Landscape, turned by 180 degrees to fit how the board stands on the
+    // desk. Rotations go in 90 degree steps: 1 = landscape, 3 = upside down.
+    tft.setRotation(3);
     tft.fillScreen(TFT_BLACK);
     showOverviewPage();
 }
