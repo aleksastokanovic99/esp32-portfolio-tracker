@@ -16,3 +16,11 @@
 
 #define TWELVE_DATA_API_KEY  "your-twelve-data-key"
 #define COINGECKO_API_KEY    "your-coingecko-demo-key"
+
+// Optional: a fixed IP address for the board, so a bookmark on the phone
+// keeps working. Without these lines the router assigns the address (DHCP).
+// Pick an address OUTSIDE the router's DHCP range ("lease pool" in the
+// router's LAN settings), otherwise another device may get the same one.
+// #define STATIC_IP            "192.168.0.9"
+// #define STATIC_GATEWAY       "192.168.0.1"    // the router's address
+// #define STATIC_SUBNET        "255.255.255.0"

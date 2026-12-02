@@ -51,9 +51,30 @@ static void printVisibleNetworks() {
     WiFi.scanDelete();
 }
 
+// Optional fixed address from secrets.h. Without STATIC_IP the router
+// assigns one (DHCP), which can change e.g. after the router is reset.
+static void useStaticIpIfConfigured() {
+#ifdef STATIC_IP
+    IPAddress ip, gateway, subnet;
+    if (!ip.fromString(STATIC_IP) || !gateway.fromString(STATIC_GATEWAY) ||
+        !subnet.fromString(STATIC_SUBNET)) {
+        Serial.println("STATIC_IP settings in secrets.h are invalid - using DHCP");
+        return;
+    }
+    // DNS (needed for the price APIs): the router first, a public one as backup.
+    IPAddress backupDns(1, 1, 1, 1);
+    if (!WiFi.config(ip, gateway, subnet, gateway, backupDns)) {
+        Serial.println("Static IP rejected - using DHCP");
+        return;
+    }
+    Serial.printf("Using static IP %s\n", STATIC_IP);
+#endif
+}
+
 void begin() {
     WiFi.mode(WIFI_STA);                   // station = client of the router
     WiFi.setHostname("portfolio-tracker"); // name shown in the router's device list
+    useStaticIpIfConfigured();             // before begin(): applies to the connection
 
     // Log why a connection attempt failed (called by the WiFi driver).
     WiFi.onEvent(

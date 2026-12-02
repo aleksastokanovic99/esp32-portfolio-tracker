@@ -131,6 +131,8 @@ Fill in `include/secrets.h` (it is ignored by git):
 - `TWELVE_DATA_API_KEY` - free key from [twelvedata.com](https://twelvedata.com)
   (needed for US stock prices).
 - `COINGECKO_API_KEY` - optional free "demo" key from CoinGecko; works without one.
+- `STATIC_IP` (optional) - a fixed address for the board, so a bookmark on the
+  phone keeps working; pick one outside the router's DHCP range.
 
 ### 3. Build and flash
 ```bash

@@ -1,7 +1,9 @@
 // WiFi connection to the home network (credentials from include/secrets.h).
 //
 // The ESP32 works in "station" mode, like a phone: it joins an existing
-// network and gets its IP address from the router (DHCP).
+// network and gets its IP address from the router (DHCP) - or uses a fixed
+// address if STATIC_IP is set in secrets.h, so a bookmark on the phone
+// always works.
 // Note: the ESP32 only supports 2.4 GHz networks, not 5 GHz.
 
 #pragma once
