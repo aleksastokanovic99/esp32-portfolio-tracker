@@ -88,13 +88,14 @@
             </form>
         </section>
 
+        <!-- Hide: masks the amounts with **** (privacy), on this page AND on
+             the board's display; saved on the board. Filled while active. -->
+        <button type="button" id="toggle-amounts" class="privacy" aria-pressed="false"></button>
+
         <section class="card">
             <div class="card-header">
                 <h2>💼 Portfolio</h2>
                 <div class="card-actions">
-                    <!-- Masks the amounts with **** (privacy), here AND on the
-                         board's display; saved on the board -->
-                    <button type="button" id="toggle-amounts" class="small"></button>
                     <button type="button" id="refresh" class="small">Refresh</button>
                 </div>
             </div>

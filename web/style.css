@@ -113,6 +113,20 @@ input, select, button {
     border-radius: 12px;
 }
 
+/* Same height for every field. Without this, phones draw some fields
+   (especially the date) in their own native style, taller than the rest. */
+input, select { height: 44px; }
+
+/* The date field: drop the native look (iPhone makes it taller and gives
+   it a minimum width that pushes it out of its row) */
+input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.row > label { min-width: 0; }   /* lets a row's fields shrink to share the width */
+
 input:focus, select:focus { outline: 2px solid var(--accent); }
 
 .row { display: flex; gap: 12px; }
@@ -193,6 +207,19 @@ button.small {
     color: var(--muted);
     border: 1px solid var(--border);
 }
+
+/* Hide / Show portfolio: a big button between the cards. Outlined while the
+   amounts are visible, filled (.on) while they are hidden. */
+button.privacy {
+    margin: 0 0 14px;
+    padding: 14px;
+    font-size: 1.05rem;
+    background: rgba(15, 11, 32, 0.6);
+    color: var(--accent);
+    border: 2px solid var(--accent);
+    border-radius: var(--radius);
+}
+button.privacy.on { background: var(--accent); color: #000; }
 
 .totals {
     display: grid;

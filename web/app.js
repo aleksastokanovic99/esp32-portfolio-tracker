@@ -593,7 +593,10 @@ function drawPortfolio(data) {
 }
 
 function updateHideButton() {
-    document.getElementById("toggle-amounts").textContent = amountsHidden ? "👁 Show" : "🙈 Hide";
+    const button = document.getElementById("toggle-amounts");
+    button.textContent = amountsHidden ? "👁 Show portfolio" : "🙈 Hide portfolio";
+    button.classList.toggle("on", amountsHidden);  // filled while the amounts are hidden
+    button.setAttribute("aria-pressed", String(amountsHidden));
 }
 
 function setAmountsHidden(hidden) {
